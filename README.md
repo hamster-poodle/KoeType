@@ -2,7 +2,17 @@
 
 KoeTypeは、話した言語をPC上で判別し、翻訳せずにその言語の文字で入力します。初回ビルドにはネット接続が必要です。音声認識にはログインもAPIキーもネット接続も必要ありません。
 
-**Windows x64：** [ビルド手順](#ソースと再ビルド)に従って `app\KoeType.exe` を作成し、起動してください。モデルや実行ファイルはGitリポジトリには含まれません。
+## Windows版を使う（x64）
+
+1. GitHubの **Releases** から `KoeType-Windows-x64.zip` をダウンロードし、「すべて展開」でフォルダごと展開します。`Source code` は開発用です。
+2. 展開した `KoeType` フォルダの `KoeType.exe` を起動します。モデルと.NET 10は同梱済みです。`VCRUNTIME140` や `MSVCP140` が見つからない場合は、Microsoftの [Visual C++ x64 ランタイム](https://aka.ms/vs/17/release/vc_redist.x64.exe) をインストールしてください。
+3. メモ帳の入力欄で **Copilotキー** を押し、話したあとでもう一度押します。キーがない場合は **設定 → 録音キー** で別のキーを選べます。取り消しは **Esc** です。
+
+マイクを使用できないときは、Windowsの「設定 → プライバシーとセキュリティ → マイク」で、デスクトップアプリのマイクアクセスを確認してください。終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
+
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+
+**更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
 ## Mac版（Apple Silicon・macOS 14以降）
 
@@ -12,7 +22,7 @@ KoeTypeは、話した言語をPC上で判別し、翻訳せずにその言語�
 
 **設定：** メニューバーの「KoeType」→「設定…」で録音キーを押して指定できます。録音モード（短押しで切替／長押しで離して確定）、話す言語（自動判別＋Cohere Transcribe 2.0 Nanoの14言語）、表示言語、録音中のミュート、ログイン時の自動起動もここで変更します。ミュートは既定の出力機器が対応するときに有効です。システムがログイン項目の承認を要求した場合は、macOSの設定を開きます。0.3からWhisperを同梱していません。
 
-「履歴…」は直近20件を表示します。結果をコピーするほか、間違った部分を選んで今回だけ修正したり、「変換候補に登録」で要注意語として残したりできます。認識結果に要注意語が含まれるときだけ、入力前に「確定前の入力」が開きます。各箇所は認識したままの表記が選ばれています。**Space** で選択中の箇所を候補に切り替え、**←/→** で箇所を移り、**Enter** で入力します。Escまたはウィンドウを閉じると入力せず、認識したままの文を履歴に残します。要注意語が含まれない結果は、そのまま入力します。「要注意語…」から登録語句を管理できます。履歴は終了時に消え、設定と要注意語はMacに残ります。
+「履歴…」は直近20件を表示します。結果をコピーするほか、間違った部分を選んで今回だけ修正したり、「変換候補に登録」で要注意語として残したりできます。認識結果に要注意語が含まれるときだけ、入力前に「確定前の入力」が開きます。各箇所は認識したままの表記が選ばれています。**↑/↓** または **Space** で候補を切り替え、**←/→** で箇所を移り、**Enter** で入力します。Escまたはウィンドウを閉じると入力せず、認識したままの文を履歴に残します。要注意語が含まれない結果は、そのまま入力します。「要注意語…」から登録語句を管理できます。履歴は終了時に消え、設定と要注意語はMacに残ります。
 
 Mac版は録音と認識結果を一時ディレクトリに書き、通常の処理終了・キャンセル時に削除します。強制終了時には残ることがあります。設定画面とネイティブ処理の結合試験は `bash mac/tests/check.sh`、画面単体は `node preview/mac/ui.test.mjs`（PlaywrightとChromiumが必要）。同名のZIPがあるとビルドは止まります。
 
@@ -49,7 +59,16 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 「要注意語」には、似た表記を1組として登録します。たとえば **吸収・給仕様・旧仕様** を同じ行に登録すると、どの表記を認識しても3つすべてから選べます。登録順に優先度はありません。以前の2語の登録も両方から候補が出ます。登録語を含まない文章はそのまま入力します。
 
-要注意語が出たら、**Enter** で元の表記をそのまま採用できます。変える場合は **Space** で候補を切り替え、**Enter** で決定します。同じ言葉が2回あれば別々に選べます。最後の箇所を決めるまで入力先に文章は入りません。**Esc** で入力を取り消せます。
+Windowsでは認識した表記が最初に選ばれています。同じ言葉が2回あっても別々に選べます。前の箇所に戻っても選択は残ります。
+
+| キー | 操作 |
+| --- | --- |
+| ↑ / ↓ | 前 / 次の候補 |
+| Space | 次の候補 |
+| ← / → | 前 / 次の箇所へ移動 |
+| Tab | 次の箇所へ移動。最後からは先頭に戻る |
+| Enter | 次の箇所へ進む。最後の箇所では文章全体を入力 |
+| Esc | 入力を取り消す |
 
 Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごとの入力欄が開きます。「＋ 表記を追加」で欄を増やし、「保存」でその組に反映します。別の組を作るには「＋ 新しい組」を選びます。
 
@@ -63,6 +82,16 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 - 長い録音は最大30秒ずつ読み出し、CPUで認識します。確定したときに全体を順番どおりに入力します。月間の文字数や録音分数による制限はありません。利用可能なディスク容量など、PCの制約は受けます。
 - 短い一言・固有名詞・強い訛りは判別を誤ることがあります。
 
+### Windowsで保存されるもの
+
+| 内容 | 保存先 |
+| --- | --- |
+| 設定 | `%APPDATA%\KoeType\desktop-settings.json` |
+| 自分で登録した要注意語 | `%LOCALAPPDATA%\KoeType\dictionary.json` |
+| 動作・エラーの記録 | `%LOCALAPPDATA%\KoeType\logs` |
+
+入力先のアプリや、手動でコピーした内容の保存・同期には、それぞれのアプリやOSの設定が適用されます。アンインストールは自動起動をオフにしてから終了し、展開したフォルダを削除してください。設定や要注意語も消す場合のみ、上記の保存先にある該当ファイルを削除します。
+
 ## English quick start
 
 Place the cursor in a text field. Tap **Copilot**, speak, then tap it again to insert the text. Choose **Speech language** to fix the language for the recording, or use **Auto-detect** for local recognition in chunks of up to 30 seconds. Unsupported speech may be transcribed in another language. In the default mode, you can also hold the key while speaking and release it to finish. **Esc** cancels before insertion. KoeType does not send your message.
@@ -71,14 +100,14 @@ Click KoeType in the Windows notification area. In **Settings → Recording key*
 
 ## ソースと再ビルド
 
-Windows x64、[.NET 8 SDK（x64）](https://dotnet.microsoft.com/download/dotnet/8.0)、[Visual C++ x64 ランタイム](https://aka.ms/vs/17/release/vc_redist.x64.exe)を用意してください。実行だけならSDKの代わりに.NET 8 Desktop Runtimeを使えます。リポジトリ直下のPowerShellで次を実行します。
+Windows x64、[.NET 10 SDK（x64）](https://dotnet.microsoft.com/download/dotnet/10.0)、[Visual C++ x64 ランタイム](https://aka.ms/vs/17/release/vc_redist.x64.exe)を用意してください。リポジトリ直下のPowerShellで次を実行します。
 
 ```powershell
 .\build.ps1
 .\app\KoeType.exe
 ```
 
-ビルド先は `app` です。モデルと推論ライブラリはこのフォルダ内に同梱し、不足時はビルドスクリプトが固定版の配布元から取得して SHA-256 を照合します。`app` を移動するときはフォルダごと移動してください。
+通常のビルド先は `app` です。モデルと推論ライブラリは不足時に固定版の配布元から取得し、SHA-256 を照合します。通常ビルドの実行には.NET 10 Desktop Runtimeが必要です。配布用には `.\build.ps1 -Package` を実行します。別の空の作業フォルダで.NETを同梱し、リポジトリ直下に `KoeType-Windows-x64.zip` と `.zip.sha256` を生成します。
 
 | 用途 | 使用しているもの |
 | --- | --- |
@@ -86,9 +115,9 @@ Windows x64、[.NET 8 SDK（x64）](https://dotnet.microsoft.com/download/dotnet
 | ローカル推論 | [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) |
 | マイク入力 | [NAudio](https://github.com/naudio/NAudio)（Mark Heath ほか、MIT）、Windows WASAPI 共有モード |
 
-モデルの発表日・変換元・再配布条件は [THIRD_PARTY.md](THIRD_PARTY.md) を参照してください。Windows版の第三者ライセンスは `app\licenses` および `app\native\licenses` にあります。
+モデルの発表日・変換元・再配布条件は [THIRD_PARTY.md](THIRD_PARTY.md) を参照してください。Windows版の第三者ライセンスは `KoeType.exe` と同じ階層の `licenses` および `native\licenses` にあります。
 
-Windowsのテストは `dotnet run -c Release --project tests/recording-mute` で実行できます。`history-model`、`history-wheel`、`words-review`、`candidate-picker` も同じ形式です。最後のテストは前面に出したテストウィンドウに実際に入力します。実音声の試験にはPowerShell 7.4以降で `.\tests\multilingual-dictation.ps1 -SamplesDirectory <transcribe.cpp v0.6.0のsamplesディレクトリ>` を使用します。
+Windowsのテストは `dotnet run -c Release --project tests/recording-mute` で実行できます。`history-model`、`history-wheel`、`words-review`、`candidate-picker` も同じ形式です。最後のテストは前面に出したテストウィンドウに実際に入力します。実音声の試験には通常ビルド後にPowerShell 7.6以降で `.\tests\multilingual-dictation.ps1 -SamplesDirectory <transcribe.cpp v0.6.0のsamplesディレクトリ>` を使用します。
 
 <!-- Mac signing and update continuity -->
 Mac配布版のビルドでは、`KOETYPE_SIGN_IDENTITY` にキーチェーン内の既存の Developer ID Application 署名IDを指定します。更新ごとに同じ開発チーム・バンドルIDを使い、`/Applications/KoeType.app` を更新してください。開発用の `bash mac/build.sh --adhoc` は別名のZIPになり、更新前のアクセシビリティ許可の引き継ぎには使えません。既存のアドホック版から署名版へ初めて移るときは、再許可が必要になる場合があります。

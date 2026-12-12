@@ -169,12 +169,7 @@ namespace KoeType.Desktop
 
         public bool SameElementAs(FocusedElementInfo other)
         {
-            if (RuntimeId == null || other.RuntimeId == null)
-            {
-                return true;
-            }
-
-            return RuntimeId.SequenceEqual(other.RuntimeId);
+            return RuntimeId is { Length: > 0 } && other.RuntimeId != null && RuntimeId.SequenceEqual(other.RuntimeId);
         }
     }
 
@@ -230,7 +225,7 @@ namespace KoeType.Desktop
                 return "入力先のウィンドウが閉じられました。";
             }
 
-            if (now.Foreground != start.Foreground)
+            if (now.Foreground != start.Foreground || now.ProcessId != start.ProcessId || now.ThreadId != start.ThreadId)
             {
                 return "話し始めたときと別のウィンドウが前面にあるため、入力していません。";
             }
@@ -250,7 +245,19 @@ namespace KoeType.Desktop
                 return "入力欄の選択が変わったため、入力していません。";
             }
 
-            if (startFocus != null && nowFocus != null && !startFocus.SameElementAs(nowFocus))
+            if (startFocus?.IsPassword == true || nowFocus?.IsPassword == true)
+            {
+                return "パスワード欄には入力しません。";
+            }
+
+            // Multiple web fields can share a window handle. Only native edit controls
+            // have an independent HWND and their own password/read-only style checks.
+            if (!EditControlInsertion.IsStandardEdit(start.FocusWindow) &&
+                (startFocus?.RuntimeId is not { Length: > 0 } || nowFocus?.RuntimeId is not { Length: > 0 }))
+            {
+                return "入力欄を再確認できなかったため、入力していません。";
+            }
+            if (startFocus?.RuntimeId is { Length: > 0 } && nowFocus?.RuntimeId is { Length: > 0 } && !startFocus.SameElementAs(nowFocus))
             {
                 return "入力欄の選択が変わったため、入力していません。";
             }
@@ -266,11 +273,6 @@ namespace KoeType.Desktop
             FocusedElementInfo? focus = nowFocus ?? startFocus;
             if (focus != null)
             {
-                if (focus.IsPassword)
-                {
-                    return "パスワード欄には入力しません。";
-                }
-
                 if (!focus.IsEnabled)
                 {
                     return "選ばれている欄は入力できない状態です。";

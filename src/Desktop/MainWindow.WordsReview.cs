@@ -133,6 +133,7 @@ namespace KoeType.Desktop
                 };
             }
 
+            [System.ComponentModel.DefaultValue(false)]
             public bool RuleTop { get; set; }
 
             public IReadOnlyList<string> Terms => terms;
@@ -363,6 +364,7 @@ namespace KoeType.Desktop
 
             public event Action<int>? FieldRemoved;
 
+            [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
             public bool SaveEnabled { get => save.Enabled; set => save.Enabled = value; }
 
             public int FocusedField => fields.FindIndex(f => f.ContainsFocus);

@@ -1,4 +1,4 @@
-#requires -Version 7.4
+#requires -Version 7.6
 # Japanese and English dictation through the product path, alternating recordings under both UI
 # languages: each recording is identified from its own speech and the language is not carried over.
 # Pass the samples directory from transcribe.cpp v0.6.0 (jfk.wav and fleurs-ja.wav, the latter from

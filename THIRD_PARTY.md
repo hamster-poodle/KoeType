@@ -15,7 +15,7 @@
 モデルは [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) の下で商用利用・再配布が可能です。モデルを含む配布物にはライセンス全文、関係する帰属表示とNOTICEを保持し、ファイルを変更した場合には変更を明記してください。KoeTypeは変換版の重みをそのまま使用します。取得元とSHA-256はソースの `models.csv` に固定しています。
 
 - [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) とggmlはMIT。付属部品を含む表示は `native/licenses/` を参照してください。
-- Windows: [NAudio](https://github.com/naudio/NAudio)（MIT）。Mac: 同梱する.NETランタイムのLICENSEとTHIRD-PARTY-NOTICESを保持してください。
+- Windows: [NAudio](https://github.com/naudio/NAudio)（MIT）。配布ZIPには [.NET 10](https://github.com/dotnet/runtime) と [Windows Desktop Runtime](https://github.com/dotnet/winforms) を同梱しています。Windows・Macともに同梱するランタイムのライセンスと第三者表示を保持してください。
 - ソースの韓国語テスト音声は HappyMidnight 作、CC BY-SA 4.0。出典・変換内容は `tests/fixtures/README.md` にあります。アプリには同梱しません。
 
 これらは第三者の成果物に対する条件です。KoeType本体のソースコードに対するライセンスではありません。

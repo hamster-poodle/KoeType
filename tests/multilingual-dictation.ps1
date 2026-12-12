@@ -1,4 +1,4 @@
-#requires -Version 7.4
+#requires -Version 7.6
 # Offline end-to-end check of per-recording language identification and native-script output
 # through the dictation path (AudioBuffer windows -> MultilingualRecognizer -> Cohere Transcribe 2.0 Nano).
 # No microphone is used. Auto mode is judged by the actual text: Cohere does not emit language codes.

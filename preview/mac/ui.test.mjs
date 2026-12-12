@@ -69,6 +69,8 @@ try{
  const occ=w.locator('.sentence .occ');assert.deepEqual(await occ.allInnerTexts(),['給仕様','吸収']);
  assert.equal(await w.evaluate(()=>document.activeElement.id),'occ-0');
  assert.deepEqual(await w.locator('.choices button').evaluateAll(b=>b.map(x=>[x.textContent,x.getAttribute('aria-pressed')])),[['吸収','false'],['給仕様','true'],['旧仕様','false']]);
+ await w.keyboard.press('ArrowUp');assert.deepEqual(await occ.allInnerTexts(),['吸収','吸収']);
+ await w.keyboard.press('ArrowDown');
  await w.keyboard.press('Space');assert.deepEqual(await occ.allInnerTexts(),['旧仕様','吸収']);
  await w.keyboard.press('ArrowRight');assert.equal(await w.evaluate(()=>document.activeElement.id),'occ-1');
  for(let i=0;i<3;i++)await w.keyboard.press('Space');assert.deepEqual(await occ.allInnerTexts(),['旧仕様','吸収']);

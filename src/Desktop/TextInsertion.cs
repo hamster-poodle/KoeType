@@ -189,6 +189,8 @@ namespace KoeType.Desktop
             }
 
             uint fieldPid = 0;
+            if (startFocus?.RuntimeId is not { Length: > 0 })
+                return InsertOutcome.Failed("入力欄を再確認できなかったため、入力していません。");
             if (field != IntPtr.Zero)
             {
                 GetWindowThreadProcessId(field, out fieldPid);
@@ -206,7 +208,7 @@ namespace KoeType.Desktop
                     string? stop = StillSameTarget(start, hotkeyVirtualKey, cancellation);
                     if (stop != null) return stop;
                     var nowFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(600)).GetAwaiter().GetResult();
-                    if (startFocus?.RuntimeId != null && nowFocus?.RuntimeId == null)
+                    if (nowFocus?.RuntimeId is not { Length: > 0 })
                         return "入力欄を再確認できなかったため、入力していません。";
                     return TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus)
                         ?? StillSameTarget(start, hotkeyVirtualKey, cancellation);

@@ -96,6 +96,7 @@ namespace KoeType.Desktop
         /// <summary>A plain list key: leave capture; the key then moves the selection as usual.</summary>
         public event EventHandler? ListKeyOut;
 
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public KeyCaptureMode CaptureMode
         {
             get => mode;
@@ -111,20 +112,28 @@ namespace KoeType.Desktop
             }
         }
 
+        [System.ComponentModel.DefaultValue(typeof(Color), "White")]
         public Color SurfaceColor { get; set; } = Color.White;
 
+        [System.ComponentModel.DefaultValue(typeof(Color), "Black")]
         public Color InkColor { get; set; } = Color.Black;
 
+        [System.ComponentModel.DefaultValue(typeof(Color), "Gray")]
         public Color MutedColor { get; set; } = Color.Gray;
 
+        [System.ComponentModel.DefaultValue(typeof(Color), "Silver")]
         public Color RuleColor { get; set; } = Color.Silver;
 
+        [System.ComponentModel.DefaultValue(typeof(Color), "DarkGray")]
         public Color FrameColor { get; set; } = Color.DarkGray;
 
+        [System.ComponentModel.DefaultValue(typeof(Color), "Firebrick")]
         public Color AccentColor { get; set; } = Color.Firebrick;
 
+        [System.ComponentModel.DefaultValue(typeof(Color), "MistyRose")]
         public Color AccentWashColor { get; set; } = Color.MistyRose;
 
+        [System.ComponentModel.DefaultValue(null)]
         public Font? CaptionFont { get; set; }
 
         /// <summary>Lets screen readers hear an updated label of the selected entry.</summary>

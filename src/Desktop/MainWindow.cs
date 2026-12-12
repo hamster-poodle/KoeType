@@ -2328,8 +2328,10 @@ namespace KoeType.Desktop
                 SetStyle(ControlStyles.ResizeRedraw, true);
             }
 
+            [System.ComponentModel.DefaultValue(false)]
             public bool RuleTop { get; set; }
 
+            [System.ComponentModel.DefaultValue(false)]
             public bool RuleBottom { get; set; }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -2371,6 +2373,7 @@ namespace KoeType.Desktop
                 BackColor = Palette.Paper;
             }
 
+            [System.ComponentModel.DefaultValue(false)]
             public bool Selected
             {
                 get => selected;
@@ -2694,6 +2697,7 @@ namespace KoeType.Desktop
                 AccessibleRole = AccessibleRole.None;
             }
 
+            [System.ComponentModel.DefaultValue(0)]
             public int Number { get; set; }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -2777,6 +2781,7 @@ namespace KoeType.Desktop
                 AccessibleRole = AccessibleRole.StaticText;
             }
 
+            [System.ComponentModel.DefaultValue(null)]
             public Font? KeyFont { get; set; }
 
             public void SetKeys(IReadOnlyList<string> parts)

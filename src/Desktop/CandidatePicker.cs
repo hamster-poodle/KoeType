@@ -34,7 +34,7 @@ namespace KoeType.Desktop
         public int Current { get; private set; }
 
         /// <summary>Index into the current match's candidates; 0 (as recognised) is the default.</summary>
-        public int Highlight { get; private set; }
+        public int Highlight => Done ? 0 : chosen[Current];
 
         public bool Done => Current >= Matches.Count;
 
@@ -42,26 +42,28 @@ namespace KoeType.Desktop
 
         public string Candidate(int index) => Matches[Current].Candidates[index];
 
-        /// <summary>Space: the next spelling of the current group, wrapping around.</summary>
-        public void Next()
+        public void Next(int step = 1)
         {
-            if (!Done) Highlight = (Highlight + 1) % CandidateCount;
+            if (!Done) chosen[Current] = (Highlight + step + CandidateCount) % CandidateCount;
+        }
+
+        public void Move(int step)
+        {
+            if (!Done) Current = (Current + step + Matches.Count) % Matches.Count;
         }
 
         /// <summary>Enter: keeps the highlighted candidate and moves to the next match. True when every match is chosen.</summary>
         public bool Confirm()
         {
             if (Done) return true;
-            chosen[Current] = Highlight;
             Current++;
-            Highlight = 0;
             return Done;
         }
 
         public bool Choose(int candidate)
         {
             if (Done || candidate < 0 || candidate >= CandidateCount) return Done;
-            Highlight = candidate;
+            chosen[Current] = candidate;
             return Confirm();
         }
 
@@ -71,28 +73,22 @@ namespace KoeType.Desktop
             : throw new InvalidOperationException("Not every match has been chosen.");
 
         /// <summary>
-        /// The text around the current match as it would read now: chosen spellings before it, the highlighted
-        /// candidate in it, and the recognised spellings after it.
+        /// Show edits on both sides of the current match, including choices made before moving back.
         /// </summary>
         public (string Before, string Current, string After) Preview()
         {
             if (Done) return (Result, string.Empty, string.Empty);
-            DictionaryMatch match = Matches[Current];
-            string before = CorrectionDictionary.Compose(Text[..match.Start], Prefix(Current), chosen[..Current]);
-            int end = match.Start + match.Source.Length;
-            return (before, Candidate(Highlight), Text[end..]);
-        }
-
-        private IReadOnlyList<DictionaryMatch> Prefix(int count)
-        {
-            var list = new DictionaryMatch[count];
-            for (int i = 0; i < count; i++) list[i] = Matches[i];
-            return list;
+            string preview = CorrectionDictionary.Compose(Text, Matches, chosen);
+            int start = Matches[Current].Start;
+            for (int i = 0; i < Current; i++)
+                start += Matches[i].Candidates[chosen[i]].Length - Matches[i].Source.Length;
+            string word = Candidate(Highlight);
+            return (preview[..start], word, preview[(start + word.Length)..]);
         }
     }
 
     /// <summary>
-    /// A never-activated candidate window near the typing position. The target keeps its focus: Space and Enter are
+    /// A never-activated candidate window near the typing position. The target keeps its focus: picker keys are
     /// taken with RegisterHotKey only while the window is open, and Esc is the dictation's cancel key. Nothing is typed
     /// before every match is chosen, and the keys stay taken until they are released so no Enter reaches the target.
     /// </summary>
@@ -102,6 +98,10 @@ namespace KoeType.Desktop
         private const int MA_NOACTIVATE = 3;
         internal const int VK_SPACE = 0x20;
         internal const int VK_RETURN = 0x0D;
+        private static readonly int[] PickerKeys =
+        {
+            VK_SPACE, VK_RETURN, (int)Keys.Tab, (int)Keys.Up, (int)Keys.Down, (int)Keys.Left, (int)Keys.Right
+        };
         private const float Pad = 10f, RowHeight = 28f, MinWidth = 220f, MaxPreviewChars = 18;
 
         private static readonly Color Back = Color.FromArgb(40, 45, 52);
@@ -143,7 +143,7 @@ namespace KoeType.Desktop
 
         internal CandidateSession Session => session;
 
-        /// <summary>Space and Enter are held by this window (false if another app owns either).</summary>
+        /// <summary>All picker keys are held by this window.</summary>
         internal bool KeysTaken => keys?.Taken == true;
 
         /// <summary>
@@ -178,7 +178,11 @@ namespace KoeType.Desktop
             smallFont = new Font(textFont.FontFamily, 12f * scale, GraphicsUnit.Pixel);
             keys = new KeySink(this);
             if (!keys.Taken)
-                DesktopLog.Info("候補の選択に Space / Enter を使えませんでした。");
+            {
+                DesktopLog.Info("候補選択キーを登録できませんでした。");
+                Finish(new CandidateChoice(null, "入力していません。"));
+                return completion.Task;
+            }
             cancelRegistration = cancellation.Register(() =>
             {
                 if (IsDisposed) return;
@@ -197,13 +201,24 @@ namespace KoeType.Desktop
         internal void OnKey(int vk)
         {
             if (finishing) return;
-            if (vk == VK_SPACE) session.Next();
-            else if (vk == VK_RETURN && session.Confirm())
+            if (!targetStillThere())
             {
-                _ = CompleteAsync();
+                Finish(new CandidateChoice(null, "入力先が変わったため、入力していません。"));
                 return;
             }
-            else return;
+            switch ((Keys)vk)
+            {
+                case Keys.Space:
+                case Keys.Down: session.Next(); break;
+                case Keys.Up: session.Next(-1); break;
+                case Keys.Tab:
+                case Keys.Right: session.Move(1); break;
+                case Keys.Left: session.Move(-1); break;
+                case Keys.Enter:
+                    if (session.Confirm()) { _ = CompleteAsync(); return; }
+                    break;
+                default: return;
+            }
             Changed();
         }
 
@@ -223,13 +238,13 @@ namespace KoeType.Desktop
             if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.NameChange, -1);
         }
 
-        /// <summary>Keeps Space and Enter until they are released: an Enter that reached the target could send its text.</summary>
+        /// <summary>Keep the picker keys until release so the target cannot receive a repeated keystroke.</summary>
         private async Task CompleteAsync()
         {
             finishing = true;
             Hide();
             long started = Environment.TickCount64;
-            while (keyDown(VK_RETURN) || keyDown(VK_SPACE))
+            while (Array.Exists(PickerKeys, key => keyDown(key)))
             {
                 if (completion.Task.IsCompleted) return;
                 if (Environment.TickCount64 - started > 8000)
@@ -269,7 +284,8 @@ namespace KoeType.Desktop
 
         private static string AsHeard => UiLanguage.Text("desktop.candidates.asHeard", "そのまま", "as heard");
 
-        private static string Hint => UiLanguage.Text("desktop.candidates.hint", "Space 次の候補　Enter 決定　Esc 取消", "Space next · Enter choose · Esc cancel");
+        private string Hint => (session.Matches.Count > 1 ? "←→ / Tab　" : "") + "↑↓ / " +
+            UiLanguage.Text("desktop.candidates.hint", "Space 次の候補　Enter 決定　Esc 取消", "Space next · Enter choose · Esc cancel");
 
         private string Counter => session.Matches.Count > 1 ? $"{session.Current + 1}/{session.Matches.Count}" : string.Empty;
 
@@ -426,30 +442,30 @@ namespace KoeType.Desktop
             base.Dispose(disposing);
         }
 
-        /// <summary>Space and Enter for the whole desktop while the picker is open, on a message-only window.</summary>
+        /// <summary>Temporary unmodified hotkeys, registered on a message-only window.</summary>
         private sealed class KeySink : NativeWindow, IDisposable
         {
-            private const int SpaceId = 0x4B10, EnterId = 0x4B11;
+            private const int FirstId = 0x4B10;
             private readonly CandidatePicker owner;
-            private readonly bool space, enter;
+            private int registered;
 
             public KeySink(CandidatePicker owner)
             {
                 this.owner = owner;
                 CreateHandle(new CreateParams { Caption = "KoeType.Candidates", Parent = NativeMethods.HWND_MESSAGE });
-                space = NativeMethods.RegisterHotKey(Handle, SpaceId, NativeMethods.MOD_NOREPEAT, VK_SPACE);
-                enter = NativeMethods.RegisterHotKey(Handle, EnterId, NativeMethods.MOD_NOREPEAT, VK_RETURN);
+                while (registered < PickerKeys.Length && NativeMethods.RegisterHotKey(
+                    Handle, FirstId + registered, NativeMethods.MOD_NOREPEAT, (uint)PickerKeys[registered]))
+                    registered++;
             }
 
-            public bool Taken => space && enter;
+            public bool Taken => registered == PickerKeys.Length;
 
             protected override void WndProc(ref Message m)
             {
                 if (m.Msg == NativeMethods.WM_HOTKEY)
                 {
-                    int id = m.WParam.ToInt32();
-                    if (id == SpaceId) owner.OnKey(VK_SPACE);
-                    else if (id == EnterId) owner.OnKey(VK_RETURN);
+                    int index = m.WParam.ToInt32() - FirstId;
+                    if ((uint)index < registered) owner.OnKey(PickerKeys[index]);
                     return;
                 }
                 base.WndProc(ref m);
@@ -458,8 +474,7 @@ namespace KoeType.Desktop
             public void Dispose()
             {
                 if (Handle == IntPtr.Zero) return;
-                if (space) NativeMethods.UnregisterHotKey(Handle, SpaceId);
-                if (enter) NativeMethods.UnregisterHotKey(Handle, EnterId);
+                while (registered > 0) NativeMethods.UnregisterHotKey(Handle, FirstId + --registered);
                 DestroyHandle();
             }
         }

@@ -1,8 +1,15 @@
 # Build the local Windows x64 application. Nothing is downloaded at app startup.
 [CmdletBinding()]
-param([switch]$AssetsOnly)
+param([switch]$AssetsOnly, [switch]$Package)
 $ErrorActionPreference = 'Stop'
+if ($Package -and $AssetsOnly) { throw 'Choose either -Package or -AssetsOnly.' }
 $app = Join-Path $PSScriptRoot 'app'
+if ($Package) {
+    # Never package files left by earlier builds, local tests or the running app.
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ('KoeType-' + [guid]::NewGuid().ToString('N'))
+    $app = Join-Path $stage 'KoeType'
+}
+try {
 $models = Join-Path $app 'models'
 $native = Join-Path $app 'native'
 [void](New-Item -ItemType Directory -Force -Path $models)
@@ -75,13 +82,57 @@ if ($contract.version -ne '0.6.0' -or $contract.header_hash -ne 'bbf5386cbd96513
 $licenses = Join-Path $app 'licenses'
 [void](New-Item -ItemType Directory -Force -Path $licenses)
 foreach ($asset in Import-Csv -LiteralPath (Join-Path $PSScriptRoot 'models.csv')) {
-    Get-VerifiedFile $asset.url (Join-Path $app $asset.path) $asset.sha256
+    $target = Join-Path $app $asset.path
+    $cached = Join-Path (Join-Path $PSScriptRoot 'app') $asset.path
+    if ($Package -and (Test-Path -LiteralPath $cached -PathType Leaf)) {
+        Copy-Item -LiteralPath $cached -Destination $target
+    }
+    Get-VerifiedFile $asset.url $target $asset.sha256
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'THIRD_PARTY.md') -Destination $licenses
 Get-VerifiedFile 'https://raw.githubusercontent.com/naudio/NAudio/c89fee940ee6f8d7374d18714a6b85d8b7a18ab0/license.txt' (Join-Path $licenses 'NAudio-MIT.txt') '303e01786b271eb464b3f43d18a375f2f17d37bc708a37c2fdf45b289fb5bfaa'
 
 if (!$AssetsOnly) {
-    & dotnet publish (Join-Path $PSScriptRoot 'src\KoeType.csproj') -c Release -o $app --nologo
+    $options = @()
+    if ($Package) {
+        $runtime = '10.0.16'
+        $options = @('--self-contained', 'true', "-p:RuntimeFrameworkVersion=$runtime")
+    }
+    & dotnet publish (Join-Path $PSScriptRoot 'src\KoeType.csproj') -c Release -o $app --nologo @options
     if ($LASTEXITCODE) { throw 'KoeType publish failed.' }
-    Write-Output (Join-Path $app 'KoeType.exe')
+    if (!$Package) { Write-Output (Join-Path $app 'KoeType.exe'); return }
+
+    $assets = Get-Content -Raw (Join-Path $PSScriptRoot 'src\obj\project.assets.json') | ConvertFrom-Json
+    foreach ($pack in 'netcore','windowsdesktop') {
+        $folder = "microsoft.$pack.app.runtime.win-x64/$runtime"
+        $path = $assets.packageFolders.PSObject.Properties.Name | ForEach-Object { Join-Path $_ $folder } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+        if (!$path) { throw "Missing runtime notices: $pack" }
+        $license = if ($pack -eq 'netcore') { 'LICENSE.TXT' } else { 'LICENSE' }
+        Copy-Item -LiteralPath (Join-Path $path $license) -Destination (Join-Path $licenses "$pack-LICENSE.txt")
+        $notice = Join-Path $path 'THIRD-PARTY-NOTICES.TXT'
+        if ($pack -eq 'netcore' -or (Test-Path -LiteralPath $notice)) {
+            Copy-Item -LiteralPath $notice -Destination (Join-Path $licenses "$pack-THIRD-PARTY-NOTICES.txt")
+        }
+    }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $app
+    Move-Item -LiteralPath (Join-Path $licenses 'THIRD_PARTY.md') -Destination $app
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'LICENSE')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $app
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = Join-Path $PSScriptRoot 'KoeType-Windows-x64.zip'
+    $part = "$zip.$([guid]::NewGuid().ToString('N')).part"
+    try {
+        [IO.Compression.ZipFile]::CreateFromDirectory($app, $part, [IO.Compression.CompressionLevel]::Fastest, $true)
+        $hash = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLowerInvariant()
+        Move-Item -LiteralPath $part -Destination $zip -Force
+        [IO.File]::WriteAllText("$zip.sha256", "$hash  KoeType-Windows-x64.zip`n", [Text.Encoding]::ASCII)
+        Write-Output $zip
+    } finally {
+        if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part }
+    }
+}
+} finally {
+    if ($Package -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Force -Recurse }
 }

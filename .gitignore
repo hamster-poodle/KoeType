@@ -3,6 +3,7 @@
 bin/
 obj/
 *.zip
+*.zip.sha256
 *.gguf
 *.part
 .DS_Store

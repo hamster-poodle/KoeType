@@ -275,6 +275,15 @@ internal static class CandidatePickerTests
 
         picker.OnKey(CandidatePicker.VK_RETURN);
         Expect(!run.IsCompleted, "one of two matches chosen: nothing is returned yet");
+        Expect(picker.Text.EndsWith("こえ", StringComparison.Ordinal), "Enter immediately refreshes the next word");
+        picker.OnKey((int)Keys.Up);
+        picker.OnKey((int)Keys.Left);
+        Expect(picker.Session.Preview() == ("", "旧仕様", "とKoeType"), "moving back preserves both selections");
+        picker.OnKey((int)Keys.Right);
+        Expect(picker.Session.Preview() == ("旧仕様と", "KoeType", ""), "moving forward preserves a longer spelling");
+        picker.OnKey((int)Keys.Tab);
+        Expect(picker.Session.Current == 0 && !run.IsCompleted, "Tab wraps without committing");
+        picker.OnKey((int)Keys.Left);
         held = true;
         picker.Pick(1);
         await Task.Delay(200);
@@ -335,6 +344,15 @@ internal static class CandidatePickerTests
             }
 
             Task<FocusedElementInfo?> startFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(800));
+            var original = new FocusedElementInfo { RuntimeId = new[] { 3, 1 }, IsEnabled = true };
+            var other = new FocusedElementInfo { RuntimeId = new[] { 3, 2 }, IsEnabled = true };
+            Expect(TargetGuard.Check(start, original, start, other) != null, "different UI fields in the same window are refused");
+            original.IsPassword = true;
+            other.RuntimeId = original.RuntimeId;
+            Expect(TargetGuard.Check(start, original, start, other) != null, "a password field at recording start is refused");
+            original.IsPassword = false;
+            other.IsPassword = true;
+            Expect(TargetGuard.Check(start, original, start, other) != null, "a password field at insertion time is refused");
             var dictionary = new CorrectionDictionary(path);
             const string text = "吸収、吸収、給仕様、給仕様、旧仕様、旧仕様、吸収";
             IReadOnlyList<DictionaryMatch> matches = dictionary.FindMatches(text);
@@ -358,8 +376,9 @@ internal static class CandidatePickerTests
             }
 
             const int S = CandidatePicker.VK_SPACE, E = CandidatePicker.VK_RETURN;
-            bool sent = await Keys(S, E,      // 吸収 → 給仕様
-                S, S, E,                      // 吸収 → 旧仕様
+            bool sent = await Keys((int)System.Windows.Forms.Keys.Down, (int)System.Windows.Forms.Keys.Right,
+                (int)System.Windows.Forms.Keys.Up, (int)System.Windows.Forms.Keys.Left,
+                (int)System.Windows.Forms.Keys.Tab, E, // first two choices survive revisiting
                 S, E,                         // 給仕様 → 旧仕様
                 S, S, E,                      // 給仕様 → 吸収
                 S, E,                         // 旧仕様 → 吸収
@@ -410,12 +429,15 @@ internal static class CandidatePickerTests
     {
         var window = new NativeWindow();
         window.CreateHandle(new CreateParams { Parent = NativeMethods.HWND_MESSAGE });
-        bool space = NativeMethods.RegisterHotKey(window.Handle, 1, 0, CandidatePicker.VK_SPACE);
-        bool enter = NativeMethods.RegisterHotKey(window.Handle, 2, 0, CandidatePicker.VK_RETURN);
-        if (space) NativeMethods.UnregisterHotKey(window.Handle, 1);
-        if (enter) NativeMethods.UnregisterHotKey(window.Handle, 2);
+        bool available = true;
+        foreach (Keys key in new[] { Keys.Space, Keys.Enter, Keys.Tab, Keys.Up, Keys.Down, Keys.Left, Keys.Right })
+        {
+            if (NativeMethods.RegisterHotKey(window.Handle, 1, 0, (uint)key))
+                NativeMethods.UnregisterHotKey(window.Handle, 1);
+            else available = false;
+        }
         window.DestroyHandle();
-        return space && enter;
+        return available;
     }
 
     private static void Release(int vk)

@@ -39,7 +39,7 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 通知領域の KoeType アイコンから「設定」と「履歴」を開けます。「使い方」は設定内の3手順です。
 
 - **録音キー：**「設定」→「録音キー」の一覧から選ぶか、「キーを押して指定…」を選び、使いたいキーを押します。既定に戻すには同じ一覧で「Copilot キー（既定）」を選びます。**F1〜F24** は単独でも使えます。文字・数字・Space には Ctrl・Alt・Win のどれかを組み合わせます。Esc で取り消せます。他のアプリと競合した場合は元のキーを保持します。
-- **表示言語：** 画面上部の地球儀横の一覧で32種類の表示言語を選べます。初回の既定値は「システム設定に従う」（Windowsの表示言語）です。明示した選択は保存します。変わるのは画面とメニューの表示だけで、認識する言語には影響しません。
+- **表示言語：** 地球儀の横で「システム設定に従う」（既定）または音声入力に対応する14言語から選べます。中国語の簡体字・繁体字はシステムの表示言語に合わせます。表示言語を変えても、話す言語は変わりません。
 - **話す言語：** 設定の「話す言語」は「自動判別」が既定です。対応言語を指定することもできます。1回の録音で選択を固定し、設定変更は次の録音から使います。
 - **自動起動：**「設定」→「サインイン時に自動起動」をオンにすると、次回からは通知領域で待機します。ウィンドウを閉じても、選んだ録音キーは使えます。
 
@@ -67,7 +67,7 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 
 Place the cursor in a text field. Tap **Copilot**, speak, then tap it again to insert the text. Choose **Speech language** to fix the language for the recording, or use **Auto-detect** for local recognition in chunks of up to 30 seconds. Unsupported speech may be transcribed in another language. In the default mode, you can also hold the key while speaking and release it to finish. **Esc** cancels before insertion. KoeType does not send your message.
 
-Click KoeType in the Windows notification area. In **Settings → Recording key**, choose a shortcut or select **Press a key to set…** and press your own. Select **Copilot key (default)** in the same list to switch back. If the text does not reach its field, open **History** to copy it. The globe offers 32 display locales; **System language** is the initial default and follows Windows. Display and speech language are independent.
+Click KoeType in the Windows notification area. In **Settings → Recording key**, choose a shortcut or select **Press a key to set…** and press your own. Select **Copilot key (default)** in the same list to switch back. If the text does not reach its field, open **History** to copy it. The globe offers 14 languages plus **System language** (the default). Display and speech language are independent.
 
 ## ソースと再ビルド
 

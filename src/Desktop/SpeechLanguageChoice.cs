@@ -36,6 +36,8 @@ namespace KoeType.Desktop
             ["vi"] = "Tiếng Việt", ["zh"] = "中文",
         };
 
+        internal static IReadOnlyList<string> SupportedTags { get; } = Offered(Endonyms.Keys);
+
         /// <summary>
         /// "auto", or the language subtag of a well-formed tag ("ko-KR" → "ko", "zh-TW" → "zh"). Anything
         /// else, including null, is "auto". Whether the models accept it is checked when a recording starts.

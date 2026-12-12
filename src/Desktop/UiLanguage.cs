@@ -51,8 +51,7 @@ namespace KoeType.Desktop
         public static string SystemCode => Resolve(SystemPreference);
 
         /// <summary>
-        /// A catalog code (any case; "en-US" or "zh-TW" become the closest offered language); anything else, including
-        /// null, is "system". Earlier settings ("system", "en", "ja") keep their meaning.
+        /// Manual choices follow the speech languages. System selection can use the full translation catalog.
         /// </summary>
         public static string Normalize(string? value)
         {
@@ -62,7 +61,10 @@ namespace KoeType.Desktop
                 return SystemPreference;
             }
 
-            return LocaleCatalog.Match(trimmed) ?? SystemPreference;
+            string tag = SpeechLanguageChoice.Normalize(LocaleCatalog.Match(trimmed));
+            foreach (string supported in SpeechLanguageChoice.SupportedTags)
+                if (tag == supported) return tag;
+            return SystemPreference;
         }
 
         public static void Apply(string? value)
@@ -142,7 +144,8 @@ namespace KoeType.Desktop
         {
             if (normalized != SystemPreference)
             {
-                return normalized;
+                if (normalized == "zh" && SystemCode == "zh-Hant") return "zh-Hant";
+                return LocaleCatalog.Match(normalized) ?? English;
             }
 
             // Windows' display languages for this user in preference order, read fresh so nothing KoeType sets can feed

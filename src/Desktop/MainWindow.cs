@@ -1074,9 +1074,9 @@ namespace KoeType.Desktop
                 languageCombo.Items.Clear();
                 string systemName = LocaleCatalog.Endonym(UiLanguage.SystemCode);
                 languageCombo.Items.Add(new LanguageChoice(UiLanguage.SystemPreference, text.Format(text.LanguageSystemFormat, systemName)));
-                foreach (string code in LocaleCatalog.Codes)
+                foreach (string code in SpeechLanguageChoice.SupportedTags)
                 {
-                    languageCombo.Items.Add(new LanguageChoice(code, LocaleCatalog.Endonym(code)));
+                    languageCombo.Items.Add(new LanguageChoice(code, SpeechLanguageChoice.Endonym(code)));
                 }
 
                 string preference = UiLanguage.Normalize(settings.UiLanguage);

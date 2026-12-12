@@ -109,15 +109,16 @@ internal static class CandidatePickerTests
             {
                 string? value = strings.TryGetProperty(key, out var item) ? item.GetString() : null;
                 if (string.IsNullOrWhiteSpace(value) || value == en) gaps.Add(code + " " + key);
-                else if (UiLanguage.Normalize(code) != code) gaps.Add(code + " (language not offered)");
-                else
-                {
-                    UiLanguage.Apply(code);
-                    if (UiLanguage.Text(key, "×", "×") != value) gaps.Add(code + " " + key + " (not shown)");
-                }
+                else if (LocaleCatalog.Get(code, key) != value) gaps.Add(code + " " + key + " (not loaded)");
             }
         }
         Expect(codes.Length >= 30, $"{codes.Length} desktop catalogs are embedded");
+        Expect(SpeechLanguageChoice.SupportedTags.OrderBy(x => x, StringComparer.Ordinal)
+            .SequenceEqual("ar de el en es fr it ja ko nl pl pt vi zh".Split(' ')), "14 manual display languages");
+        Expect(UiLanguage.Normalize("ru") == UiLanguage.SystemPreference && LocaleCatalog.Match("ru-RU") == "ru",
+            "system-only language is not a manual preference");
+        UiLanguage.Apply("pt-PT");
+        Expect(UiLanguage.Code == "pt-BR" && UiLanguage.Normalize("zh-TW") == "zh", "regional display preferences");
         Expect(gaps.Count == 0, $"every catalog translates the {Strings.Length} dictionary/candidate strings" + (gaps.Count == 0 ? "" : ": " + string.Join(", ", gaps)));
         UiLanguage.Apply("en");
         Expect(Strings.All(k => UiLanguage.Text(k.Key, k.Ja, k.En) == k.En), "English uses the built-in text");

@@ -29,6 +29,10 @@ public sealed class SpellingModel : IDisposable
         using var options = new SessionOptions { IntraOpNumThreads = Math.Min(4, Environment.ProcessorCount) };
         options.AddSessionConfigEntry("session.force_spinning_stop", "1");
         session = new InferenceSession(Path.Combine(folder, "mmbert.onnx"), options);
+        // Both hosts load in the background. Pay the first ONNX run cost before
+        // reporting readiness, outside the first dictation's time budget.
+        try { Choose("a", [new Slot(0, "a", ["a", "b"])]); }
+        catch { session.Dispose(); throw; }
     }
 
     public void Dispose() => session.Dispose();
@@ -67,54 +71,88 @@ public sealed class SpellingModel : IDisposable
     static bool Word(char c) => c == '_' || char.IsLetterOrDigit(c) &&
         !(c is >= '\u3040' and <= '\u30ff' or >= '\u3400' and <= '\u9fff' or >= '\uac00' and <= '\ud7af');
 
-    // No result means manual review of the whole utterance. A null entry leaves
-    // just that occurrence open, without losing the decisions on either side.
-    public int?[]? Choose(string text, IReadOnlyList<Slot> slots)
+    // Every complete word gets a decision, even in isolation. A substring of a
+    // different word stays intact without vetoing the other matches in the sentence.
+    public int[]? Choose(string text, IReadOnlyList<Slot> slots)
     {
-        if (slots.Count is 0 or > 16 || text.Length > 2048) return null;
-        int cursor = 0, context = 0;
-        foreach (var s in slots)
+        if (slots.Count == 0 || text.Length > 2048) return null;
+        var indices = new List<int>();
+        var result = new int[slots.Count];
+        int cursor = 0;
+        for (int i = 0; i < slots.Count; i++)
         {
+            var s = slots[i];
             int end = s.Start + s.Source.Length;
-            if (s.Start < cursor || s.Source.Length == 0 || end > text.Length ||
+            if (s.Start < cursor || s.Source.Length == 0 || s.Start > text.Length-s.Source.Length ||
                 text[s.Start..end] != s.Source || s.Candidates.Count is < 2 or > 32 ||
                 !s.Candidates.Contains(s.Source) || s.Candidates.Any(w => w.Length is 0 or > 128)) return null;
             if ((s.Start > 0 && Word(s.Source[0]) && Word(text[s.Start-1])) ||
-                (end < text.Length && Word(s.Source[^1]) && Word(text[end]))) return null;
-            context += text[cursor..s.Start].Count(char.IsLetterOrDigit);
+                (end < text.Length && Word(s.Source[^1]) && Word(text[end])))
+                result[i] = s.Candidates.Index().First(c => c.Item == s.Source).Index;
+            else indices.Add(i);
             cursor = end;
         }
-        context += text[cursor..].Count(char.IsLetterOrDigit);
-        if (context < 10) return null;
-        return Rank(text, slots)?.Select(r => r.Gap >= 3 ? r.Index : (int?)null).ToArray();
+        if (indices.Count > 128) return null;
+        if (indices.Count == 0) return result;
+        if (indices.Count == slots.Count) return Rank(text, slots);
+        var picks = Rank(text, indices.Select(i => slots[i]).ToArray());
+        if (picks == null) return null;
+        for (int i = 0; i < indices.Count; i++) result[indices[i]] = picks[i];
+        return result;
     }
 
     record Option(int Position, int[] Tokens);
 
-    (int Index, double Gap)[]? Rank(string text, IReadOnlyList<Slot> slots)
+    int[]? Rank(string text, IReadOnlyList<Slot> slots)
     {
         var rows = new List<int[]>();
         var positions = new List<(int Row,int At)>();
-        var groups = new List<List<Option>>();
+        var groups = new Option[slots.Count][];
         bool mixed = false;
-        foreach (var s in slots)
+        var encoded = slots.Select(s => {
+            string prefix = s.Start == 0 || text[s.Start-1] == ' ' ? " " : "";
+            return s.Candidates.Select(c => Encode(prefix + c)).ToArray();
+        }).ToArray();
+        if (encoded.Any(group => group.Any(t => t.Length is 0 or > 32 || t.Contains(3)))) return null;
+        // All single-token slots share one sentence, even if a different
+        // occurrence needs multiple mask lengths (e.g. a leading space).
+        var joint = new List<int> { 2 };
+        int cursor = 0;
+        for (int i = 0; i < slots.Count; i++)
         {
+            if (encoded[i].Any(t => t.Length != 1)) continue;
+            var s = slots[i];
+            string part = text[cursor..s.Start];
+            if (cursor == 0 && !part.StartsWith(' ')) part = " " + part;
+            joint.AddRange(Encode(part.EndsWith(' ') ? part[..^1] : part));
+            int position = positions.Count;
+            groups[i] = encoded[i].Select(t => new Option(position, t)).ToArray();
+            positions.Add((0, joint.Count));
+            joint.Add(4);
+            cursor = s.Start + s.Source.Length;
+        }
+        if (positions.Count != 0)
+        {
+            joint.AddRange(Encode(text[cursor..]));
+            joint.Add(1);
+            rows.Add(joint.ToArray());
+        }
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (groups[i] != null) continue;
+            var s = slots[i];
             string left = text[..s.Start];
             if (!left.StartsWith(' ')) left = " " + left;
-            string prefix = left.EndsWith(' ') ? " " : "";
-            int[] before = [2, ..Encode(left[..(left.Length-prefix.Length)])];
+            int[] before = [2, ..Encode(left.EndsWith(' ') ? left[..^1] : left)];
             int[] after = [..Encode(text[(s.Start+s.Source.Length)..]), 1];
             var lengths = new Dictionary<int,int>();
             var choices = new List<Option>();
-            foreach (string candidate in s.Candidates)
+            foreach (var tokens in encoded[i])
             {
-                var tokens = Encode(prefix + candidate);
                 int n = tokens.Length;
-                if (n is 0 or > 32 || tokens.Contains(3) || before.Length+n+after.Length > 512)
-                    return null;
                 if (!lengths.TryGetValue(n, out int pos))
                 {
-                    if (rows.Count >= 24 || positions.Count+n > 128) return null;
+                    if (rows.Count >= 24 || positions.Count+n > 128 || before.Length+n+after.Length > 512) return null;
                     lengths[n] = pos = positions.Count;
                     for (int k = 0; k < n; k++) positions.Add((rows.Count, before.Length+k));
                     rows.Add([..before, ..Enumerable.Repeat(4,n), ..after]);
@@ -122,26 +160,7 @@ public sealed class SpellingModel : IDisposable
                 choices.Add(new(pos,tokens));
             }
             mixed |= lengths.Count > 1;
-            groups.Add(choices);
-        }
-        // Share a single encoding when each position needs just one mask.
-        if (slots.Count > 1 && !mixed && positions.Count == slots.Count)
-        {
-            var joint = new List<int> { 2 };
-            int cursor = 0;
-            for (int i = 0; i < slots.Count; i++)
-            {
-                var s = slots[i];
-                string part = text[cursor..s.Start];
-                if (i == 0 && !part.StartsWith(' ')) part = " " + part;
-                joint.AddRange(Encode(part.EndsWith(' ') ? part[..^1] : part));
-                positions[i] = (0, joint.Count);
-                joint.Add(4);
-                cursor = s.Start + s.Source.Length;
-            }
-            joint.AddRange(Encode(text[cursor..]));
-            joint.Add(1);
-            rows = [joint.ToArray()];
+            groups[i] = choices.ToArray();
         }
         int width = rows.Max(r => r.Length);
         if (width > 512 || rows.Count*width > 2048) return null;
@@ -187,9 +206,18 @@ public sealed class SpellingModel : IDisposable
             }
         double Score(Option o) => o.Tokens.Select((t,j) =>
             (double)scores[(o.Position+j)*vocab.Length+columns[t]]).Average();
-        return groups.Select(group => {
-            var sorted = group.Select(Score).Index().OrderByDescending(x => x.Item).ToArray();
-            return (sorted[0].Index, sorted[0].Item-sorted[1].Item);
-        }).ToArray();
+        var picks = new int[groups.Length];
+        for (int i = 0; i < groups.Length; i++)
+        {
+            double best = double.NegativeInfinity;
+            for (int j = 0; j < groups[i].Length; j++)
+            {
+                double score = Score(groups[i][j]);
+                if (!double.IsFinite(score)) return null;
+                if (score > best || (score == best && slots[i].Candidates[j] == slots[i].Source))
+                    (best, picks[i]) = (score, j);
+            }
+        }
+        return picks;
     }
 }

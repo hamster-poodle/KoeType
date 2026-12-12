@@ -35,7 +35,7 @@ static NSArray<NSString *> *speechLanguages(void) {
     return @[@"ar",@"de",@"el",@"en",@"es",@"fr",@"it",@"ja",@"ko",@"nl",@"pl",@"pt",@"vi",@"zh"];
 }
 
-@interface Controller : NSObject <NSApplicationDelegate, AVAudioRecorderDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate>
+@interface Controller : NSObject <NSApplicationDelegate, AVAudioRecorderDelegate, WKNavigationDelegate, WKScriptMessageHandler>
 @property(strong) NSStatusItem *status;
 @property(strong) NSMenuItem *toggleItem, *cancelItem, *historyItem;
 @property(strong) NSMutableArray<NSString *> *history;
@@ -62,9 +62,6 @@ static NSArray<NSString *> *speechLanguages(void) {
 @property double pressTime;
 @property OutputLease lease;
 @property EventHotKeyRef escape;
-@property(strong) NSArray<NSDictionary *> *review;
-@property(copy) NSString *reviewOriginal;
-@property(copy) NSString *reviewReturn;
 - (void)keyEvent:(BOOL)pressed;
 - (void)cancel:(id)sender;
 - (void)toggle:(id)sender;
@@ -150,7 +147,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     return YES;
 }
 - (void)chooseKey:(id)sender {
-    if (self.choosingKey || self.recorder || self.worker || self.requesting || self.review) return;
+    if (self.choosingKey || self.recorder || self.worker || self.requesting) return;
     self.choosingKey = YES;
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"録音キー";
@@ -195,9 +192,9 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     BOOL busy = self.worker != nil;
     self.status.button.title = self.recorder ? @"● 録音中" : busy ? @"… 認識中" : @"KoeType";
     self.toggleItem.title = [NSString stringWithFormat:@"%@　%@", self.recorder ? @"録音を確定" : @"録音開始", self.hotkey ? self.keyLabel : @""];
-    self.keyItem.enabled = !self.recorder && !busy && !self.requesting && !self.review;
-    self.toggleItem.enabled = !busy && !self.requesting && !self.permissionSheet && !self.review;
-    self.cancelItem.enabled = busy || self.recorder || self.requesting || self.review;
+    self.keyItem.enabled = !self.recorder && !busy && !self.requesting;
+    self.toggleItem.enabled = !busy && !self.requesting && !self.permissionSheet;
+    self.cancelItem.enabled = busy || self.recorder || self.requesting;
     NSMenu *entries = [NSMenu new];
     for (NSString *text in self.history) {
         NSString *label = [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject;
@@ -207,7 +204,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     self.historyItem.submenu = entries;
     self.historyItem.enabled = self.history.count != 0;
     [self translateMenu];
-    BOOL captureEsc = busy || self.requesting || self.recorder || self.review;
+    BOOL captureEsc = busy || self.requesting || self.recorder;
     if (captureEsc && !self.escape) {
         EventHotKeyRef esc=NULL;
         if (RegisterEventHotKey(kVK_Escape,0,(EventHotKeyID){'KoeT',2},GetApplicationEventTarget(),0,&esc)==noErr) self.escape=esc;
@@ -218,7 +215,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     if (down) {
         if (self.keyDown) return;
         self.keyDown=YES; self.pressTime=NSProcessInfo.processInfo.systemUptime;
-        self.holdStarted=!self.recorder && !self.worker && !self.requesting && !self.choosingKey && !self.review &&
+        self.holdStarted=!self.recorder && !self.worker && !self.requesting && !self.choosingKey &&
             [[NSUserDefaults.standardUserDefaults stringForKey:@"mode"] isEqual:@"tapOrHold"];
         [self toggle:nil];
     } else {
@@ -248,7 +245,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     notice(@"入力先を確認できなかったため、メニューの「履歴からコピー」に残しました。");
 }
 - (void)toggle:(id)sender {
-    if (self.worker || self.requesting || self.choosingKey || self.permissionSheet || self.review) return;
+    if (self.worker || self.requesting || self.choosingKey || self.permissionSheet) return;
     if (self.recorder) { [self finish]; return; }
     id target = nil;
     if ([self hasTextInputPermission]) focusedInput(&target);
@@ -339,8 +336,8 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     task.standardInput = input;
     task.standardOutput = output;
     self.spellingReady = NO;
-    if (![task launchAndReturnError:nil]) return;
     self.speller = task;
+    if (![task launchAndReturnError:nil]) return;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSData *data = [output.fileHandleForReading readDataOfLength:6];
         BOOL ready = [data isEqual:[@"ready\n" dataUsingEncoding:NSUTF8StringEncoding]];
@@ -350,12 +347,16 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     });
 }
 - (void)present:(NSString *)text {
-    NSArray *segments = ruleSegments(text, storedGroups(NSUserDefaults.standardUserDefaults));
-    if (!suggestionCount(segments)) { [self deliver:text to:self.target pid:self.pid]; return; }
     NSTask *task = self.speller;
-    if (!self.spellingReady || !task.running) { [self reviewSegments:segments original:text]; return; }
-    NSMutableData *request = [[NSJSONSerialization dataWithJSONObject:segments options:0 error:nil] mutableCopy];
-    if (!request || request.length > 32768) { [self reviewSegments:segments original:text]; return; }
+    if (!self.spellingReady || !task.running) {
+        [self deliver:text to:self.target pid:self.pid];
+        if (task && !task.running) [self startSpeller];
+        return;
+    }
+    NSArray *segments = ruleSegments(text, storedGroups(NSUserDefaults.standardUserDefaults));
+    NSMutableData *request = suggestionCount(segments) ?
+        [[NSJSONSerialization dataWithJSONObject:segments options:0 error:nil] mutableCopy] : nil;
+    if (!request || request.length > 32768) { [self deliver:text to:self.target pid:self.pid]; return; }
     [request appendBytes:"\n" length:1];
     self.worker = task;
     NSUInteger generation = self.generation;
@@ -368,9 +369,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
             if (task.running) [task terminate];
             [self startSpeller];
         }
-        NSArray *resolved = applyDecisions(segments, choices);
-        if (suggestionCount(resolved)) [self reviewSegments:resolved original:text];
-        else [self deliver:chosenText(resolved, @[]) to:self.target pid:self.pid];
+        [self deliver:chosenText(segments, choices) ?: text to:self.target pid:self.pid];
         [self refresh];
     };
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ finish(nil); });
@@ -378,7 +377,8 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
         NSPipe *input = task.standardInput, *output = task.standardOutput;
         NSMutableData *response = [NSMutableData data];
         if ([input.fileHandleForWriting writeData:request error:nil]) {
-            while (response.length < 256) {
+            // Up to 128 indices, each at most two digits, plus separators.
+            while (response.length < 512) {
                 // The persistent engine does not close stdout between short JSON replies.
                 NSData *chunk = output.fileHandleForReading.availableData;
                 if (!chunk.length) break;
@@ -389,56 +389,6 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
         id choices = response.length ? [NSJSONSerialization JSONObjectWithData:response options:0 error:nil] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{ finish([choices isKindOfClass:NSArray.class] ? choices : nil); });
     });
-}
-- (void)reviewSegments:(NSArray *)segments original:(NSString *)text {
-    self.reviewReturn = self.panel.visible ? self.section : nil;
-    self.reviewOriginal = text;
-    self.review = segments;
-    [self showPage:@"review"];
-    [self refresh];
-}
-- (void)endReview {
-    self.review = nil;
-    self.reviewOriginal = nil;
-    self.section = self.reviewReturn ?: @"settings";
-    self.reviewReturn = nil;
-    [self.panel orderOut:nil];
-}
-- (void)commitReview:(NSArray *)choices {
-    NSString *text = chosenText(self.review, choices);
-    id target = self.target;
-    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:self.pid];
-    pid_t pid = self.pid;
-    [self endReview];
-    if (!target || !app || app.terminated || app.active) { [self deliver:text to:target pid:pid]; return; }
-    // The review window took focus: give it back, then insert into the field that was focused when recording began.
-    NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
-    __block id observer = nil;
-    __block BOOL done = NO;
-    NSUInteger generation = self.generation;
-    void (^insert)(void) = ^{
-        if (done) return;
-        done = YES;
-        [center removeObserver:observer];
-        if (generation != self.generation) {
-            [self remember:text];
-            [self refresh];
-            return;
-        }
-        [self deliver:text to:target pid:pid];
-        [self refresh];
-    };
-    observer = [center addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:NSOperationQueue.mainQueue
-        usingBlock:^(NSNotification *note) {
-            if ([note.userInfo[NSWorkspaceApplicationKey] processIdentifier] == pid)
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), insert);
-        }];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), insert);
-    [NSApp yieldActivationToApplication:app];
-    [app activateFromApplication:NSRunningApplication.currentApplication options:0];
-}
-- (void)windowWillClose:(NSNotification *)note {
-    if (note.object == self.panel && self.review) [self cancel:nil];
 }
 - (void)remember:(NSString *)text {
     [self.history insertObject:text atIndex:0];
@@ -475,11 +425,6 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     self.dir = nil;
 }
 - (void)cancel:(id)sender {
-    if (self.review) {
-        // Nothing is inserted; the recognized text stays in the history.
-        [self remember:self.reviewOriginal ?: chosenText(self.review, @[])];
-        [self endReview];
-    }
     self.generation++;
     self.requesting = NO;
     [self.recorder stop];

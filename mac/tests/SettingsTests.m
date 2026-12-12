@@ -43,10 +43,9 @@ static void checkDelivery(void) {
     NSCAssert(d.requests==1 && d.settingsOpened==1 && !d.notices && !d.attempts &&
               [d.history isEqual:@[@"権限が必要です。"]],@"denied after setup: keep text and open settings");
 
-    d.review=ruleSegments(@"使用書",@[@[@"使用書",@"仕様書"]]);
-    [d commitReview:@[@1]];
+    [d deliver:chosenText(ruleSegments(@"使用書",@[@[@"使用書",@"仕様書"]]),@[@1]) to:nil pid:0];
     NSCAssert(d.requests==2 && d.settingsOpened==2 && !d.notices && !d.attempts &&
-              d.history.count==2 && [d.history.firstObject isEqual:@"仕様書"],@"preserve reviewed text on denial");
+              d.history.count==2 && [d.history.firstObject isEqual:@"仕様書"],@"preserve automatic spelling on denial");
 
     d.trusted=YES;
     [d present:@"入力先なし"];
@@ -81,6 +80,26 @@ static void run(Probe *p, NSString *js, NSDate *deadline) {
     NSCAssert(done,@"script timed out");
 }
 
+static void checkDirect(Probe *p, NSString *raw, NSString *expected) {
+    NSUInteger count=p.delivered.count;
+    [p present:raw];
+    spin(^{return (BOOL)!p.worker;},[NSDate dateWithTimeIntervalSinceNow:2]);
+    NSCAssert(!p.worker && !p.panel.visible && !p.escape && [p.section isEqual:@"dictionary"],@"unexpected UI or pending input");
+    NSCAssert(p.delivered.count==count+1 && [p.delivered.lastObject isEqual:expected] &&
+              [p.history.firstObject isEqual:expected],@"expected one delivery of %@, got %@",expected,p.delivered.lastObject);
+}
+
+// Real pipes: cat gives an invalid response; sleep never replies.
+static NSTask *stub(NSString *path, NSArray *args) {
+    NSTask *task=[NSTask new];
+    task.executableURL=[NSURL fileURLWithPath:path];
+    task.arguments=args;
+    task.standardInput=[NSPipe pipe];
+    task.standardOutput=[NSPipe pipe];
+    NSCAssert([task launchAndReturnError:nil],@"could not launch stub");
+    return task;
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -95,12 +114,9 @@ int main(void) {
         NSCAssert([normalizeGroups(@[@[@"吸収",@"給仕様"],@[@"旧仕様",@"給仕様",@"吸収"],@[@"x"],@[@" ",@"y"],@"bad"]) isEqual:@[wave]],@"normalize");
         NSArray *segments=ruleSegments(@"吸収と旧仕様、給仕様",@[wave]);
         NSCAssert(suggestionCount(segments)==3 && [segments[2][@"options"] isEqual:wave],@"any member matches its whole group");
-        NSCAssert([chosenText(segments,@[]) isEqual:@"吸収と旧仕様、給仕様"],@"recognized spelling is the default");
         NSCAssert([chosenText(segments,@[@2,@0,@1]) isEqual:@"旧仕様と吸収、給仕様"],@"any member can be chosen per occurrence");
-        NSArray *partial=applyDecisions(segments,@[@2,NSNull.null,@0]);
-        NSCAssert(suggestionCount(partial)==1 && [chosenText(partial,@[@1]) isEqual:@"旧仕様と給仕様、吸収"],@"review between different-length replacements");
-        NSCAssert(applyDecisions(segments,@[@2,@YES,@0])==segments && applyDecisions(segments,@[@2])==segments,
-                  @"invalid engine responses keep all original candidates");
+        for (NSArray *bad in @[@[],@[@2],@[@2,NSNull.null,@0],@[@2,@YES,@0],@[@1,@1.5,@0],@[@1,@-1,@0],@[@0,@0,@3],@[@0,@"x",@1]])
+            NSCAssert(!chosenText(segments,bad),@"reject invalid engine reply %@",bad);
         segments=ruleSegments(@"使用書と使用",@[@[@"使用書",@"仕様書"],@[@"使用",@"利用"]]);
         NSCAssert(suggestionCount(segments)==2 && [segments[1][@"text"] isEqual:@"と"],@"longest literal matches");
         NSCAssert([chosenText(segments,@[@1,@1]) isEqual:@"仕様書と利用"],@"no re-matching");
@@ -167,78 +183,46 @@ int main(void) {
         [p showPage:@"dictionary"];
         puts("PASS: reversed selection, second occurrence, emoji, CRLF, manual selection and dictionary");
 
-        // No saved spelling in the result: inserted at once, no review window.
-        [p present:@"会議は午後からです。"];
-        NSCAssert(!p.review && [p.delivered.lastObject isEqual:@"会議は午後からです。"],@"no-match fast path");
-
-        // Two matches of a three-spelling group: each starts as recognized; Space cycles the group, → moves, Enter inserts.
-        [p present:@"明日までに給仕様を確認、吸収も"];
-        NSCAssert(p.review && [p.section isEqual:@"review"] && p.panel.visible,@"review shown");
-        NSCAssert(!p.toggleItem.enabled && p.escape,@"recording blocked and Esc captured during review");
-        spin(^{return (BOOL)0;},[NSDate dateWithTimeIntervalSinceNow:0.5]);
-        run(p,@"const occ=[...document.querySelectorAll('.sentence .occ')];"
-          "if(occ.length!==2||occ[0].textContent!=='給仕様'||occ[1].textContent!=='吸収') throw Error('occurrences '+occ.length);"
-          "if(document.querySelectorAll('.choices button').length!==3) throw Error('group options');"
-          "const key=k=>document.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));"
-          "key(' ');if(occ[0].textContent!=='旧仕様') throw Error('space did not cycle');"
-          "key('ArrowRight');key(' ');key('Enter');",deadline);
-        spin(^{return (BOOL)(p.delivered.count==2);},deadline);
-        NSCAssert([p.delivered.lastObject isEqual:@"明日までに旧仕様を確認、給仕様も"],@"per-occurrence commit: %@",p.delivered.lastObject);
-        NSCAssert(!p.review && !p.panel.visible && [p.section isEqual:@"dictionary"],@"review closed, previous section kept");
-
-        // Bad commits are ignored; Esc/close keeps the recognized text in the history only.
-        [p present:@"吸収"];
-        run(p,@"const post=x=>window.webkit.messageHandlers.koe.postMessage(x);"
-          "post({action:'commitReview',choices:[3]});post({action:'commitReview',choices:[1.5]});"
-          "post({action:'commitReview',choices:[true]});post({action:'commitReview',choices:[0,1]});"
-          "post({action:'section',value:'settings'});",deadline);
-        spin(^{return (BOOL)0;},[NSDate dateWithTimeIntervalSinceNow:0.5]);
-        NSCAssert(p.review && [p.section isEqual:@"review"] && p.delivered.count==2,@"invalid choices rejected");
         [p.panel performClose:nil];
-        NSCAssert(!p.review && p.delivered.count==2 && [p.history.firstObject isEqual:@"吸収"],@"close cancels into history");
+        checkDirect(p,@"明日までに給仕様を確認、吸収も",@"明日までに給仕様を確認、吸収も");
+        p.speller=stub(@"/bin/cat",@[]);
+        p.spellingReady=YES;
+        checkDirect(p,@"吸収",@"吸収");
+        [p.speller terminate];
+        p.speller=stub(@"/bin/sleep",@[@"5"]);
+        checkDirect(p,@"給仕様",@"給仕様");
+        NSUInteger afterTimeout=p.delivered.count;
+        spin(^{return (BOOL)0;},[NSDate dateWithTimeIntervalSinceNow:0.35]);
+        NSCAssert(p.delivered.count==afterTimeout,@"timeout caused duplicate insertion");
+        puts("PASS: unavailable model, invalid response, timeout, no new window or duplicate delivery");
         if (getenv("KOETYPE_TEST_APP")) {
+            // The timeout restarted the real packaged engine.
             saveGroups(defaults, @[@[@"橋",@"箸",@"端"]]);
-            [p startSpeller];
             spin(^{return p.spellingReady;},[NSDate dateWithTimeIntervalSinceNow:20]);
             NSCAssert(p.spellingReady,@"packaged spelling engine did not start");
-            [p present:@"川の上の橋を渡り、店で橋を使ってそばを食べた。"];
-            spin(^{return (BOOL)(!p.worker);},[NSDate dateWithTimeIntervalSinceNow:2]);
-            NSCAssert(!p.review && [p.delivered.lastObject isEqual:@"川の上の橋を渡り、店で箸を使ってそばを食べた。"],@"contextual selection (review=%d, ready=%d, delivered=%lu)",p.review!=nil,p.spellingReady,(unsigned long)p.delivered.count);
-            [p present:@"その橋を見てください。"];
-            spin(^{return (BOOL)(p.review!=nil);},[NSDate dateWithTimeIntervalSinceNow:2]);
-            NSCAssert(p.review && p.delivered.count==3,@"short input must go to review");
-            [p cancel:nil];
+            checkDirect(p,@"会議は午後からです。",@"会議は午後からです。");
+            checkDirect(p,@"川の上の橋を渡り、店で橋を使ってそばを食べた。",@"川の上の橋を渡り、店で箸を使ってそばを食べた。");
+            checkDirect(p,@"その橋を見てください。",@"その橋を見てください。");
+            NSUInteger beforeCancel=p.delivered.count;
             [p present:@"川の上の橋を渡り、店で橋を使ってそばを食べた。"];
             [p cancel:nil];
             spin(^{return p.spellingReady;},[NSDate dateWithTimeIntervalSinceNow:20]);
-            NSCAssert(p.spellingReady && !p.review && p.delivered.count==3,@"cancellation leaked a late result");
+            NSCAssert(p.spellingReady && p.delivered.count==beforeCancel,@"cancellation leaked a late result");
             saveGroups(defaults,@[@[@"使用",@"仕様"],@[@"橋",@"箸"]]);
-            NSString *mixed=@"新製品の使用書をよく読んでから使用してください。あとは橋と箸です。";
-            deadline=[NSDate dateWithTimeIntervalSinceNow:5];
-            [p present:mixed];
-            spin(^{return (BOOL)(!p.worker);},deadline);
-            NSCAssert(suggestionCount(p.review)==2 && p.delivered.count==3,@"only uncertain occurrences require review: %@",p.review);
-            run(p,@"const occ=[...document.querySelectorAll('.sentence .occ')];"
-                  "if(occ.length!==2||occ[0].textContent!=='橋'||occ[1].textContent!=='箸'||"
-                  "document.querySelector('.sentence').textContent!=='新製品の仕様書をよく読んでから使用してください。あとは橋と箸です。')"
-                  "throw Error('wrong partial review');occ[1].focus();occ[1].click()",deadline);
-            [p cancel:nil];
-            NSCAssert(!p.review && p.delivered.count==3 && [p.history.firstObject isEqual:mixed],@"cancel preserves unmodified recognition");
-            [p present:mixed];
-            spin(^{return (BOOL)(!p.worker);},deadline);
-            run(p,@"const occ=[...document.querySelectorAll('.sentence .occ')];"
-                  "if(document.activeElement!==occ[0]||occ[1].textContent!=='箸')throw Error('stale review');"
-                  "const key=k=>document.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));"
-                  "key(' ');key('ArrowRight');key(' ');key('Enter')",deadline);
-            spin(^{return (BOOL)(p.delivered.count==4);},deadline);
-            NSCAssert(!p.review && p.delivered.count==4 && [p.delivered.lastObject isEqual:@"新製品の仕様書をよく読んでから使用してください。あとは箸と橋です。"],
-                      @"automatic plus manual decisions delivered together once");
+            NSString *mixed=@"製品の使用書を読んでから使用してください。橋を渡った先のお店で橋を使ってうどんを食べた。";
+            NSString *expected=@"製品の仕様書を読んでから使用してください。橋を渡った先のお店で箸を使ってうどんを食べた。";
+            checkDirect(p,mixed,expected);
+            checkDirect(p,@"使用書",@"仕様書");
+            NSString *longText=[@"使用書" stringByPaddingToLength:2200 withString:@"あ" startingAtIndex:0];
+            checkDirect(p,longText,longText);
+            NSString *large=[@"使用書" stringByPaddingToLength:12000 withString:@"あ" startingAtIndex:0];
+            checkDirect(p,large,large);
+            checkDirect(p,mixed,expected);
             [p.speller terminate];
-            puts("PASS: packaged mmBERT, contextual choice, partial review, manual fallback, cancellation, restart and repeat");
+            puts("PASS: packaged mmBERT, direct insertion of short, mixed and repeated text, size limits, cancellation and restart");
         }
         puts("PASS: input permission recovery, target failures, tap/hold, repeat suppression, WK renderer, settings bridge, Cohere speech list, history correction, "
-             "equal spelling groups (merge, edit, legacy pairs both ways), no-match fast path, Space cycling per occurrence, "
-             "invalid commits, close-to-history");
+             "equal spelling groups (merge, edit, legacy pairs both ways)");
     }
     return 0;
 }

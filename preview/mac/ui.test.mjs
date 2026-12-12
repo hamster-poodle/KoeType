@@ -62,25 +62,12 @@ try{
  await w.getByText('Edit',{exact:true}).tap();await w.locator('dialog .add').tap();await w.locator('dialog input').last().fill('baz');await tap(w,'dialog .primary');
  await msg({action:'saveGroup',original:['foo','bar'],spellings:['foo','bar','baz']});
  await w.getByText('Remove',{exact:true}).tap();await msg({action:'deleteGroup',original:['foo','bar']});
- // Review before inserting: any member matched; recognized spelling first; Space cycles the group, arrows move, Enter inserts.
- const opts=['吸収','給仕様','旧仕様'],segs=[{text:'明日までに'},{text:'給仕様',options:opts},{text:'を確認、'},{text:'吸収',options:opts},{text:'も'}];
- await w.evaluate(s=>window.renderState(s),{...base,section:'review',review:segs});
- assert.ok(await w.locator('aside').isHidden());assert.equal(await w.locator('h1').innerText(),'Before inserting');
- const occ=w.locator('.sentence .occ');assert.deepEqual(await occ.allInnerTexts(),['給仕様','吸収']);
- assert.equal(await w.evaluate(()=>document.activeElement.id),'occ-0');
- assert.deepEqual(await w.locator('.choices button').evaluateAll(b=>b.map(x=>[x.textContent,x.getAttribute('aria-pressed')])),[['吸収','false'],['給仕様','true'],['旧仕様','false']]);
- await w.keyboard.press('ArrowUp');assert.deepEqual(await occ.allInnerTexts(),['吸収','吸収']);
- await w.keyboard.press('ArrowDown');
- await w.keyboard.press('Space');assert.deepEqual(await occ.allInnerTexts(),['旧仕様','吸収']);
- await w.keyboard.press('ArrowRight');assert.equal(await w.evaluate(()=>document.activeElement.id),'occ-1');
- for(let i=0;i<3;i++)await w.keyboard.press('Space');assert.deepEqual(await occ.allInnerTexts(),['旧仕様','吸収']);
- await w.evaluate(s=>window.renderState(s),{...base,section:'review',review:segs,mute:true});assert.deepEqual(await occ.allInnerTexts(),['旧仕様','吸収']);
- await w.keyboard.press('Enter');await msg({action:'commitReview',choices:[2,0]});
- await occ.last().tap();await w.locator('.choices button').nth(2).tap();await tap(w,'#commitReview');await msg({action:'commitReview',choices:[2,2]});
- await w.evaluate(()=>window.renderState({section:'review',review:null,display:'en'}));assert.equal(await w.locator('h1').innerText(),'Settings');
- // Same flow on a 320px phone without the host: the inserted sentence lands in History.
- await p.evaluate(s=>{window.renderState({...s,section:'review'})},{review:segs});await fit(p);await p.locator('.sentence .occ').last().tap();await tap(p,'#commitReview');
- assert.equal(await p.locator('.sentence').first().textContent(),'明日までに給仕様を確認、給仕様も');
+ // Even stale host state cannot open a fourth page or capture dictation keys.
+ await w.evaluate(s=>window.renderState(s),{...base,section:'review',review:[{text:'橋',options:['橋','箸']}]});
+ assert.equal(await w.locator('h1').innerText(),'Settings');
+ assert.deepEqual(await w.locator('nav button').evaluateAll(ns=>ns.map(n=>n.dataset.section)),['settings','history','dictionary']);
+ assert.ok(await w.evaluate(()=>[' ','Enter','ArrowUp'].every(key=>document.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true})))));
+ assert.deepEqual(await w.evaluate(()=>messages),[]);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log('PASS: 320px touch UI, 14 manual display and speech languages, offline edits and persistence, WK messages, spelling groups and review, no external requests');
+ console.log('PASS: 320px touch UI, 14 display and speech languages, offline edits, WK messages, three pages only, no dictation keys or external requests');
 }finally{await browser.close()}

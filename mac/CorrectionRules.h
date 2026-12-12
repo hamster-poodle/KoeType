@@ -36,8 +36,7 @@ static void saveGroups(NSUserDefaults *prefs, NSArray *groups) {
     [prefs setObject:normalizeGroups(groups) forKey:@"groups"];
     [prefs removeObjectForKey:@"dictionary"];
 }
-// Literal, longest-first matches of any spelling. Plain text is {text}; a match is {text, options} where options
-// is its whole group and the recognized spelling stays chosen unless the user picks another.
+// Literal, longest-first matches. The engine receives a whole spelling group for each occurrence.
 static NSArray<NSDictionary *> *ruleSegments(NSString *text, NSArray<NSArray<NSString *> *> *groups) {
     NSMutableDictionary<NSString *, NSArray *> *groupOf = [NSMutableDictionary dictionary];
     for (NSArray *g in normalizeGroups(groups)) for (NSString *s in g) groupOf[s] = g;
@@ -66,36 +65,18 @@ static NSUInteger suggestionCount(NSArray<NSDictionary *> *segments) {
     for (NSDictionary *s in segments) if (s[@"options"]) n++;
     return n;
 }
-static BOOL validChoice(id pick, NSArray *options) {
-    return [pick isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)pick)!=CFBooleanGetTypeID() &&
-           [pick doubleValue]==[pick integerValue] && [pick integerValue]>=0 && [pick unsignedIntegerValue]<options.count;
-}
-// Each non-null model decision fixes one registered spelling. Never rescan
-// that spelling: only still-unresolved segments retain their options.
-static NSArray<NSDictionary *> *applyDecisions(NSArray<NSDictionary *> *segments, NSArray *choices) {
-    if (!choices.count || choices.count!=suggestionCount(segments)) return segments;
-    NSMutableArray *out=[segments mutableCopy];
-    NSUInteger n=0;
-    for (NSUInteger i=0; i<segments.count; i++) {
-        NSArray *options=segments[i][@"options"];
-        if (!options) continue;
-        id pick=choices[n++];
-        if (pick==NSNull.null) continue;
-        if (!validChoice(pick,options)) return segments;
-        out[i]=@{@"text":options[[pick unsignedIntegerValue]]};
-    }
-    return out;
-}
-// choices[i] is the index in the i-th match's group; anything else keeps the recognized spelling.
+// Accept one index per occurrence. A missing or invalid reply leaves the original text intact.
 static NSString *chosenText(NSArray<NSDictionary *> *segments, NSArray *choices) {
+    if (!choices.count || choices.count!=suggestionCount(segments)) return nil;
     NSMutableString *out = [NSMutableString string];
     NSUInteger n=0;
     for (NSDictionary *s in segments) {
         NSArray *options = s[@"options"];
-        id c = options && n<choices.count ? choices[n] : nil;
-        if (options) n++;
-        NSInteger pick = [c isKindOfClass:NSNumber.class] ? [c integerValue] : -1;
-        [out appendString:pick>=0 && pick<(NSInteger)options.count ? options[pick] : s[@"text"]];
+        if (!options) { [out appendString:s[@"text"]]; continue; }
+        id pick=choices[n++];
+        if (![pick isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)pick)==CFBooleanGetTypeID() ||
+            [pick doubleValue]!=[pick integerValue] || [pick integerValue]<0 || [pick unsignedIntegerValue]>=options.count) return nil;
+        [out appendString:options[[pick unsignedIntegerValue]]];
     }
     return out;
 }

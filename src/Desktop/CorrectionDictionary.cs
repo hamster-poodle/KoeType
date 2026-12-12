@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using KoeType.Spelling;
 
 namespace KoeType.Desktop
 {
@@ -190,12 +191,12 @@ namespace KoeType.Desktop
 
         /// <summary>
         /// Literal, ordinal, non-overlapping matches from the left; at each position the longest spelling wins. Nothing
-        /// is replaced here: each match offers its group, starting with the recognised spelling.
+        /// is replaced here: each match carries its whole group in dictionary order.
         /// </summary>
-        public IReadOnlyList<DictionaryMatch> FindMatches(string original)
+        public IReadOnlyList<Slot> FindMatches(string original)
         {
-            if (owner.Count == 0 || original.Length == 0) return Array.Empty<DictionaryMatch>();
-            var found = new List<DictionaryMatch>();
+            if (owner.Count == 0 || original.Length == 0) return Array.Empty<Slot>();
+            var found = new List<Slot>();
             int index = 0;
             while (index < original.Length)
             {
@@ -213,54 +214,22 @@ namespace KoeType.Desktop
                     index++;
                     continue;
                 }
-                IReadOnlyList<string> group = owner[match];
-                int at = IndexOf(group, match);
-                // The recognised spelling, then the rest of its group in order, wrapping around.
-                string[] candidates = Enumerable.Range(0, group.Count).Select(k => group[(at + k) % group.Count]).ToArray();
-                found.Add(new DictionaryMatch(index, match, candidates));
+                found.Add(new Slot(index, match, owner[match]));
                 index += match.Length;
             }
             return found;
         }
 
-        private static int IndexOf(IReadOnlyList<string> group, string term)
+        /// <summary>Use only indices from a complete, valid result. Never rescan the replacements.</summary>
+        public static string Compose(string original, IReadOnlyList<Slot> matches, IReadOnlyList<int>? choices)
         {
-            for (int i = 0; i < group.Count; i++)
-                if (group[i] == term) return i;
-            return -1;
-        }
-
-        /// <summary>Apply confident spellings once. Rebase the remaining matches without matching the new text again.</summary>
-        public static (string Text, IReadOnlyList<DictionaryMatch> Pending) ApplyDecisions(
-            string original, IReadOnlyList<DictionaryMatch> matches, IReadOnlyList<int?> decisions)
-        {
-            if (matches.Count != decisions.Count) return (original, matches);
-            var pending = new List<DictionaryMatch>();
-            var choices = new int[matches.Count];
-            int shift = 0;
-            for (int i = 0; i < matches.Count; i++)
-            {
-                DictionaryMatch match = matches[i];
-                if (decisions[i] is int pick)
-                {
-                    if ((uint)pick >= (uint)match.Candidates.Count) return (original, matches);
-                    choices[i] = pick;
-                    shift += match.Candidates[pick].Length - match.Source.Length;
-                }
-                else pending.Add(match with { Start = match.Start + shift });
-            }
-            return (Compose(original, matches, choices), pending);
-        }
-
-        /// <summary>The original text with each match spelled as its chosen candidate (0 = as recognised).</summary>
-        public static string Compose(string original, IReadOnlyList<DictionaryMatch> matches, IReadOnlyList<int> choices)
-        {
-            if (matches.Count != choices.Count) throw new ArgumentException("One choice per match is required.", nameof(choices));
+            if (matches.Count != choices?.Count) return original;
             var result = new StringBuilder(original.Length);
             int index = 0;
             for (int i = 0; i < matches.Count; i++)
             {
-                DictionaryMatch match = matches[i];
+                Slot match = matches[i];
+                if ((uint)choices[i] >= (uint)match.Candidates.Count) return original;
                 result.Append(original, index, match.Start - index);
                 result.Append(match.Candidates[choices[i]]);
                 index = match.Start + match.Source.Length;
@@ -269,7 +238,4 @@ namespace KoeType.Desktop
             return result.ToString();
         }
     }
-
-    /// <summary>A spelling found in the text; <see cref="Candidates"/> starts with it, followed by its group.</summary>
-    internal sealed record DictionaryMatch(int Start, string Source, IReadOnlyList<string> Candidates);
 }

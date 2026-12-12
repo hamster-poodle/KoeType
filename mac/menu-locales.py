@@ -5,7 +5,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 catalog = json.loads((root / "preview/press-key/locales.json").read_text("utf-8"))
-review = json.loads((root / "preview/mac/review-locales.json").read_text("utf-8"))
+dictionary = json.loads((root / "preview/mac/dictionary-locales.json").read_text("utf-8"))
 extra_keys = ["tray.cancel", "tray.exit", "history.copy", "tray.stop", "tray.recording", "tray.transcribing"]
 short = ["cancel", "exit", "copy", "stop", "record", "processing"]
 fallback = {
@@ -18,7 +18,7 @@ for locale, entry in catalog.items():
     desktop = {} if locale in fallback else \
         json.loads((root / f"src/Desktop/Locales/{locale}.json").read_text("utf-8"))["strings"]
     values = fallback.get(locale) or [desktop["desktop." + k] for k in extra_keys]
-    watch = desktop.get("desktop.dictionary.watchWords") or review[locale]["dictionary.watchWords"]
+    watch = desktop.get("desktop.dictionary.watchWords") or dictionary[locale]["dictionary.watchWords"]
     result[locale] = dict(zip(short, values), dictionary=watch + "…", settings=strings["nav.settings"] + "…",
                           history=strings["nav.history"] + "…", key=strings["settings.key"] + "…")
 Path(sys.argv[1]).write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")

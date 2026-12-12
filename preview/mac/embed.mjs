@@ -2,20 +2,19 @@
 import {readFileSync, writeFileSync} from 'node:fs';
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const locales = JSON.parse(read('../press-key/locales.json'));
-const review = JSON.parse(read('review-locales.json'));
+const dictionary = JSON.parse(read('dictionary-locales.json'));
 const keys = ['dictionary.correct','dictionary.replacement','dictionary.once','dictionary.remove','dictionary.empty','history.selected','history.copy','history.copied','history.copyFailed','history.clear','tray.cancel'];
 const base = {
   en: ['Correct selection','Correct spelling','Just this time','Remove','No words saved.','Selected text','Copy','Copied','Copy failed','Clear history','Cancel'],
   ja: ['選択した語句を修正','正しい表記','今回だけ','削除','登録された単語はありません。','選んだ文章','コピー','コピーしました','コピーできませんでした','履歴を消す','キャンセル']
 };
-// Desktop wording wins once it exists; review-locales.json covers the Mac-only and not yet shared strings.
-const reviewKeys = ['review.title','review.keys','review.commit','review.choices','dictionary.watchWords','dictionary.saveCandidate','dictionary.spelling','dictionary.addSpelling','dictionary.edit','dictionary.save'];
+const dictionaryKeys = ['dictionary.watchWords','dictionary.saveCandidate','dictionary.spelling','dictionary.addSpelling','dictionary.edit','dictionary.save'];
 const needed = 'nav.label nav.settings nav.history lang.label lang.system settings.key mode.legend mode.tapOrHold mode.toggle speech.label speech.auto mute.label startup.check history.empty'.split(' ');
 for (const [code, data] of Object.entries(locales)) {
   const strings = Object.fromEntries(needed.map(k=>[k,data.strings[k]]));
   const desktop = base[code] ? null : JSON.parse(read(`../../src/Desktop/Locales/${code}.json`)).strings;
   keys.forEach((k,i)=>strings[k]=desktop ? desktop['desktop.'+k] : base[code][i]);
-  for (const k of reviewKeys) strings[k]=desktop?.['desktop.'+k] ?? review[code]?.[k];
+  for (const k of dictionaryKeys) strings[k]=desktop?.['desktop.'+k] ?? dictionary[code]?.[k];
   if (Object.values(strings).some(s=>!s)) throw Error(`Missing translation in ${code}`);
   data.strings = strings;
 }

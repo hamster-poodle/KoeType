@@ -41,12 +41,8 @@ namespace KoeType.Desktop
         private readonly RecordingIndicator indicator;
         private readonly ResultHistory history;
         internal CorrectionDictionary Dictionary { get; }
-        private readonly Task<SpellingModel?> spelling = Task.Run(() =>
-        {
-            try { return new SpellingModel(System.IO.Path.Combine(AppContext.BaseDirectory, "models")); }
-            catch (Exception ex) { DesktopLog.Error("表記モデルの読み込み", ex); return null; }
-        });
-        private Task<int?[]?>? pendingChoice;
+        private readonly Task<SpellingModel?> spelling;
+        private Task<int[]?>? pendingChoice;
         private readonly Func<DesktopSettings> settings;
         private readonly System.Windows.Forms.Timer holdTimer;
         private readonly SynchronizationContext? ui = SynchronizationContext.Current;
@@ -61,7 +57,7 @@ namespace KoeType.Desktop
         private bool cancelRequested;
         private bool disposed;
 
-        public DictationController(DictationService? service, string? serviceError, HotkeyManager hotkeys, RecordingIndicator indicator, ResultHistory history, Func<DesktopSettings> settings, CorrectionDictionary? dictionary = null)
+        public DictationController(DictationService? service, string? serviceError, HotkeyManager hotkeys, RecordingIndicator indicator, ResultHistory history, Func<DesktopSettings> settings, CorrectionDictionary? dictionary = null, Task<SpellingModel?>? spelling = null)
         {
             this.service = service;
             this.serviceError = serviceError;
@@ -70,6 +66,11 @@ namespace KoeType.Desktop
             this.history = history;
             this.settings = settings;
             Dictionary = dictionary ?? new CorrectionDictionary();
+            this.spelling = spelling ?? Task.Run(() =>
+            {
+                try { return new SpellingModel(System.IO.Path.Combine(AppContext.BaseDirectory, "models")); }
+                catch (Exception ex) { DesktopLog.Error("表記モデルの読み込み", ex); return null; }
+            });
             holdTimer = new System.Windows.Forms.Timer { Interval = 25 };
             holdTimer.Tick += OnHoldTimerTick;
             OutputMuteLease.Log = DesktopLog.Error;
@@ -404,16 +405,15 @@ namespace KoeType.Desktop
                     insertCancellation = cancellation;
                     try
                     {
-                        CandidateChoice choice = await ChooseSpellingAsync(text, state, cancellation.Token).ConfigureAwait(true);
-                        if (choice.Text == null)
+                        text = await ChooseSpellingAsync(text, cancellation.Token).ConfigureAwait(true);
+                        if (disposed || cancellation.IsCancellationRequested)
                         {
-                            outcome = InsertOutcome.Failed(choice.Reason ?? "入力していません。");
+                            outcome = InsertOutcome.Failed("取り消したため、入力していません。");
                         }
                         else
                         {
-                            if (choice.Text != text)
+                            if (result.Text != text)
                             {
-                                text = choice.Text;
                                 result.Text = text;
                                 history.NotifyChanged();
                             }
@@ -450,40 +450,22 @@ namespace KoeType.Desktop
             }
         }
 
-        /// <summary>
-        /// Ask only about unresolved occurrences. Insert once, after the entire utterance is ready.
-        /// Without a match, or without a target that could receive the text, the text goes on unchanged.
-        /// </summary>
-        private async Task<CandidateChoice> ChooseSpellingAsync(string text, MarkState state, CancellationToken cancellation)
+        /// <summary>Only this recording's result can reach insertion, and only within the inference budget.</summary>
+        internal async Task<string> ChooseSpellingAsync(string text, CancellationToken cancellation)
         {
-            IReadOnlyList<DictionaryMatch> matches = Dictionary.FindMatches(text);
-            if (matches.Count == 0 || state.Target.IsEmpty || state.Target.IsOwnProcess)
-                return new CandidateChoice(text, null);
+            if (!spelling.IsCompletedSuccessfully || spelling.Result is not { } model ||
+                pendingChoice?.IsCompleted == false || cancellation.IsCancellationRequested) return text;
+            var slots = Dictionary.FindMatches(text);
+            if (slots.Count == 0) return text;
 
-            if (spelling.IsCompletedSuccessfully && spelling.Result is { } model && pendingChoice?.IsCompleted != false)
+            var choice = pendingChoice = Task.Run(() =>
             {
-                var slots = matches.Select(m => new Slot(m.Start, m.Source, m.Candidates)).ToArray();
-                string recognized = text;
-                pendingChoice = Task.Run(() =>
-                {
-                    try { return model.Choose(recognized, slots); }
-                    catch (Exception ex) { DesktopLog.Error("表記の選択", ex); return null; }
-                });
-                await Task.WhenAny(pendingChoice, Task.Delay(250, cancellation)).ConfigureAwait(true);
-                if (disposed || cancellation.IsCancellationRequested)
-                    return new CandidateChoice(null, "取り消したため、入力していません。");
-                if (pendingChoice.IsCompletedSuccessfully && pendingChoice.Result is { } choices)
-                {
-                    (text, matches) = CorrectionDictionary.ApplyDecisions(text, matches, choices);
-                    if (matches.Count == 0) return new CandidateChoice(text, null);
-                }
-            }
-
-            (Rectangle bounds, float scale) = state.GetPlacement();
-            // The picker takes the mark's place; a slow-result spinner must not appear behind it.
-            if (ReferenceEquals(mark, state))
-                HideMark();
-            return await CandidatePicker.ChooseAsync(text, matches, bounds, scale, state.Target, cancellation).ConfigureAwait(true);
+                try { return model.Choose(text, slots); }
+                catch (Exception ex) { DesktopLog.Error("表記の選択", ex); return null; }
+            });
+            var completed = await Task.WhenAny(choice, Task.Delay(250, cancellation)).ConfigureAwait(true);
+            return completed == choice && !cancellation.IsCancellationRequested
+                ? CorrectionDictionary.Compose(text, slots, choice.Result) : text;
         }
 
         private void EndSession(string? notice = null, Exception? failure = null)

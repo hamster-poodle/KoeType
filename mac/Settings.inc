@@ -46,7 +46,6 @@
         self.panel.title=@"KoeType";
         self.panel.contentMinSize=NSMakeSize(360,360);
         self.panel.contentView=self.web;
-        self.panel.delegate=self;
         [self.panel center];
         [self.web loadFileURL:self.pageURL allowingReadAccessToURL:self.pageURL.URLByDeletingLastPathComponent];
     }
@@ -71,8 +70,7 @@
     return @{@"section":self.section?:@"settings",@"keyLabel":self.keyLabel?:@"⌃⌥Space",
              @"mode":[p stringForKey:@"mode"],@"speech":speech,@"display":[self displayLanguage],
              @"mute":@([p boolForKey:@"mute"]),@"startup":@(status==SMAppServiceStatusEnabled),
-             @"history":[self.history copy],@"groups":storedGroups(p),@"review":self.review?:NSNull.null,
-             @"reviewId":@(self.review ? self.generation : 0)};
+             @"history":[self.history copy],@"groups":storedGroups(p)};
 }
 - (void)sendState {
     if (!self.ready || !self.panel.visible) return;
@@ -87,19 +85,8 @@
     NSUserDefaults *p=NSUserDefaults.standardUserDefaults;
     NSMutableArray *groups=[storedGroups(p) mutableCopy];
     if ([action isEqual:@"chooseKey"]) { dispatch_async(dispatch_get_main_queue(),^{[self chooseKey:nil]; [self sendState];});return; }
-    if ([action isEqual:@"commitReview"]) {
-        NSArray *choices=b[@"choices"];
-        if (!self.review || ![choices isKindOfClass:NSArray.class] || choices.count!=suggestionCount(self.review)) { [self sendState];return; }
-        NSUInteger n=0;
-        for (NSDictionary *s in self.review) {
-            if (!s[@"options"]) continue;
-            if (!validChoice(choices[n++],s[@"options"])) { [self sendState];return; }
-        }
-        [self commitReview:choices];
-    } else if ([action isEqual:@"cancelReview"]) {
-        if (self.review) [self cancel:nil];
-    } else if ([action isEqual:@"section"]) {
-        if (!self.review && [@[@"settings",@"history",@"dictionary"] containsObject:b[@"value"]]) self.section=b[@"value"];
+    if ([action isEqual:@"section"]) {
+        if ([@[@"settings",@"history",@"dictionary"] containsObject:b[@"value"]]) self.section=b[@"value"];
     } else if ([action isEqual:@"set"]) {
         NSString *key=b[@"key"]; id val=b[@"value"];
         if ([key isEqual:@"mode"] && [@[@"tapOrHold",@"toggle"] containsObject:val]) [p setObject:val forKey:key];

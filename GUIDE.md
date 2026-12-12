@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.2-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.3-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
@@ -32,13 +32,11 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 Mac版1.0.1以降は、文字入力の許可がないまま確定すると、文章を履歴に残してシステム設定の該当画面を自動で開きます。KoeTypeをオンにすると、次の録音から自動入力できます。今回の文章は「履歴からコピー」で取り出せます。
 
-**開発版について：** アドホック署名でAppleの公証は未取得のため、macOSが起動を制限することがあります。M1 Macで日本語音声ファイルの認識、表記の自動選択、手動確認、設定画面を検証しました。実マイクから他アプリへの入力までの通し動作は未確認です。
+**開発版について：** アドホック署名でAppleの公証は未取得のため、macOSが起動を制限することがあります。M1 Macで日本語音声ファイルの認識、表記の自動選択、設定画面を検証しました。実マイクから他アプリへの入力までの通し動作は未確認です。
 
 **設定：** メニューバーの「KoeType」→「設定…」で録音キーを押して指定できます。録音モード（短押しで切替／長押しで離して確定）、話す言語（自動判別＋Cohere Transcribe 2.0 Nanoの14言語）、表示言語、録音中のミュート、ログイン時の自動起動もここで変更します。ミュートは既定の出力機器が対応するときに有効です。システムがログイン項目の承認を要求した場合は、macOSの設定を開きます。0.3からWhisperを同梱していません。
 
 「履歴…」は直近20件を表示します。結果をコピーするほか、間違った部分を選んで今回だけ修正したり、「変換候補に登録」で要注意語として残したりできます。「要注意語…」から登録語句を管理できます。履歴は終了時に消え、設定と要注意語はMacに残ります。
-
-「確定前の入力」（Before inserting）が開いたら、自動で決まらなかった箇所だけを確認します。**↑/↓** または **Space** で候補を切り替え、**←/→** で箇所を移ります。表示どおりでよければ **Enter** で文全体を入力できます。Escまたはウィンドウを閉じると入力せず、認識したままの文を履歴に残します。
 
 Mac版は録音と認識結果を一時ディレクトリに書き、通常の処理終了・キャンセル時に削除します。強制終了時には残ることがあります。
 
@@ -73,23 +71,9 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 ### 履歴から誤変換を直す
 
-「要注意語」には、間違えやすい表記を1組として登録します。たとえば **橋・箸・端** を登録して「川の上のはしを渡り、店ではしを使ってそばを食べた」と話すと、同じ「はし」でも場所ごとに「橋」と「箸」を選べます。登録順に優先度はありません。登録語を含まない文章はそのまま入力します。
+「要注意語」には、間違えやすい表記を1組として登録します。たとえば **橋・箸・端** を登録して「川の上のはしを渡り、店ではしを使ってそばを食べた」と話すと、同じ「はし」でも場所ごとに「橋」と「箸」を使い分けます。登録順に優先度はありません。登録語を含まない文章はそのまま入力します。
 
-Windows・Macとも、登録後の最初の録音から、端末内のmmBERT-smallが文脈を読んで表記を選びます。すべて決まればそのまま入力し、判断が分かれた箇所だけ候補を表示します。短文やモデルの準備中は、すべての箇所が確認対象になることがあります。
-
-Windowsでは次のキーを使えます。前の箇所に戻っても選択は残ります。
-
-| キー | 操作 |
-| --- | --- |
-| ↑ / ↓ | 前 / 次の候補 |
-| Space | 次の候補 |
-| ← / → | 前 / 次の箇所へ移動 |
-| Tab | 次の箇所へ移動。最後からは先頭に戻る |
-| Shift + Tab | 前の箇所へ移動 |
-| Shift + Enter | 確認対象のうち同じ表記に認識された箇所を、選択中の候補にまとめて変更。あとから個別に直せます |
-| Ctrl + Enter | 未変更の箇所は認識した表記のまま、文章全体を入力 |
-| Enter | 次の箇所へ進む。最後の箇所では文章全体を入力 |
-| Esc | 入力を取り消す |
+Windows・Macとも、端末内のAI（mmBERT-small）が文脈を読み、登録した候補から箇所ごとに表記を選びます。短文でも確認を挟まず、文全体を一度に入力します。モデルの準備中や時間切れなどで結果が得られないときは、音声認識どおりに入力します。
 
 **履歴を探す：** Windows版の設定または履歴で **Ctrl + F** を押し、探したい言葉を入力します。**↑ / ↓** で検索結果を選び、**Enter** で本文へ移動します。**Esc** で検索を閉じます。検索対象は起動中の直近20件です。
 
@@ -126,7 +110,9 @@ Place the cursor in a text field. Press the recording shortcut, speak, then pres
 
 **Speech language** defaults to **Auto-detect**. Choose a language to use it for the entire recording. The display language is independent of the speech language.
 
-Group frequently confused spellings in **Words to review**. From the first recording, KoeType uses local context to choose a spelling for each occurrence. Only unresolved words need review. In **Before inserting** on Mac, press **Enter** to accept the whole sentence as shown. The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
+Group frequently confused spellings in **Words to review**. The on-device model chooses from your saved spellings for each occurrence. KoeType inserts the whole sentence without prompting, even for short phrases. If the model is unavailable or times out, KoeType uses the original transcription. You can correct the result in **History**.
+
+The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
 
 ## ソースと再ビルド
 
@@ -152,7 +138,7 @@ Windows x64、[.NET 10 SDK（x64）](https://dotnet.microsoft.com/download/dotne
 
 モデルの発表日・変換元・再配布条件は [THIRD_PARTY.md](THIRD_PARTY.md) を参照してください。Windows版の第三者ライセンスは `KoeType.exe` と同じ階層の `licenses` および `native\licenses` にあります。
 
-通常ビルド後、`dotnet run -c Release --project tests/spelling -- app/models` で表記の自動選択と部分確認を試験できます。Windowsのテストは `dotnet run -c Release --project tests/recording-mute` で実行できます。`history-model`、`history-wheel`、`words-review`、`candidate-picker` も同じ形式です。最後のテストは前面に出したテストウィンドウに実際に入力します。実音声の試験にはPowerShell 7.6以降で `.\tests\multilingual-dictation.ps1 -SamplesDirectory <transcribe.cpp v0.6.0のsamplesディレクトリ>` を使用します。
+通常ビルド後、`dotnet run -c Release --project tests/spelling -- app/models` で表記の自動選択を試験できます。Windowsでは `dotnet run -c Release --project tests/direct-input -- app/models` で専用のテストウィンドウを前面に出し、実際に入力します。ほかのテストは `dotnet run -c Release --project tests/recording-mute` で実行できます。`history-model`、`history-wheel`、`words-review` も同じ形式です。実音声の試験にはPowerShell 7.6以降で `.\tests\multilingual-dictation.ps1 -SamplesDirectory <transcribe.cpp v0.6.0のsamplesディレクトリ>` を使用します。
 
 ### Mac
 

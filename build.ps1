@@ -71,8 +71,7 @@ $contract = Get-Content -Raw -LiteralPath (Join-Path $native 'contract.json') | 
 if ($contract.version -ne '0.6.0' -or $contract.header_hash -ne 'bbf5386cbd965136') {
     throw "Incompatible transcribe.cpp library in $native"
 }
-# Speech recognition: the recording's language is identified from audio (VoxLingua107, limited to the
-# recognizer's languages), then transcribed by Cohere Transcribe 2.0 Nano (14 languages).
+# Cohere Transcribe 2 Nano handles both automatic and explicit language selection.
 $licenses = Join-Path $app 'licenses'
 [void](New-Item -ItemType Directory -Force -Path $licenses)
 foreach ($asset in Import-Csv -LiteralPath (Join-Path $PSScriptRoot 'models.csv')) {

@@ -10,8 +10,6 @@ namespace KoeType;
 
 internal sealed class DictationService : IDisposable
 {
-    private static readonly string[] ModelFiles =
-        { MultilingualRecognizer.LanguageIdModel, MultilingualRecognizer.FastModel };
     private readonly object gate = new();
     private readonly string assets = FindAssets();
     private readonly List<string> engines = new();
@@ -83,7 +81,7 @@ internal sealed class DictationService : IDisposable
 
     private void RequireAssets()
     {
-        if (Array.Exists(ModelFiles, file => !File.Exists(Path.Combine(assets, "models", file))) ||
+        if (!File.Exists(Path.Combine(assets, "models", MultilingualRecognizer.ModelFile)) ||
             !File.Exists(Path.Combine(assets, "native", "transcribe.dll")))
             throw new FileNotFoundException("音声認識に必要なファイルが見つかりません。KoeType の build.ps1 で復元できます。");
     }

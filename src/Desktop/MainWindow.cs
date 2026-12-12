@@ -1102,7 +1102,6 @@ namespace KoeType.Desktop
                 recordingKey.AccessibleName = text.RecordingKey;
                 speechTitle.Text = text.SpeechLabel;
                 speechCombo.AccessibleName = text.SpeechLabel;
-                speechCombo.AccessibleDescription = text.SpeechHint;
                 speechHint.Text = text.SpeechHint;
                 FillSpeechList();
                 modeTitle.Text = text.ModeLegend;
@@ -1215,10 +1214,19 @@ namespace KoeType.Desktop
 
             speechCombo.SelectedIndex = selected;
             speechCombo.EndUpdate();
+            UpdateSpeechHint();
+        }
+
+        private void UpdateSpeechHint()
+        {
+            bool fixedLanguage = speechCombo.SelectedItem is LanguageChoice item && item.Value != SpeechLanguageChoice.Auto;
+            speechHint.Visible = fixedLanguage;
+            speechCombo.AccessibleDescription = fixedLanguage ? speechHint.Text : null;
         }
 
         private void OnSpeechLanguageChosen()
         {
+            UpdateSpeechHint();
             if (updating || speechCombo.SelectedItem is not LanguageChoice choice || choice.Value == settings.SpeechLanguage)
             {
                 return;

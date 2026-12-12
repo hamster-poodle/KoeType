@@ -38,56 +38,6 @@ namespace KoeType
         private const int AbiCapabilities = 4;
         private const int AbiToken = 8;
         private const int AbiBackendInitParams = 15;
-        private const int AbiLangIdInfo = 19;
-        private const int AbiLangIdSessionParams = 20;
-        private const int AbiLangIdParams = 21;
-        private const int AbiLangIdResult = 22;
-        private const int AbiLangIdCandidate = 23;
-        public const uint RoleLangId = 1u << 2;
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct LangIdInfo
-        {
-            public ulong StructSize;
-            public int SampleRate;
-            public int NLabels;
-            public int MinAudioMs;
-            public int MaxAudioMs;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct LangIdSessionParams
-        {
-            public ulong StructSize;
-            public int NThreads;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct LangIdParams
-        {
-            public ulong StructSize;
-            public byte** Allowed;
-            public int NAllowed;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct LangIdResult
-        {
-            public ulong StructSize;
-            public int NCandidates;
-            public float AllowedMass;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct LangIdCandidate
-        {
-            public ulong StructSize;
-            public int Index;
-            public byte* Code;
-            public byte* Name;
-            public float P;
-            public float Logit;
-        }
 
         [StructLayout(LayoutKind.Sequential)]
         public struct ModelLoadParams
@@ -196,18 +146,6 @@ namespace KoeType
         public static delegate* unmanaged[Cdecl]<Token*, void> TokenInit;
         public static delegate* unmanaged[Cdecl]<IntPtr, int> NTokens;
         public static delegate* unmanaged[Cdecl]<IntPtr, int, Token*, int> GetToken;
-        public static delegate* unmanaged[Cdecl]<LangIdInfo*, void> LangIdInfoInit;
-        public static delegate* unmanaged[Cdecl]<LangIdSessionParams*, void> LangIdSessionParamsInit;
-        public static delegate* unmanaged[Cdecl]<LangIdParams*, void> LangIdParamsInit;
-        public static delegate* unmanaged[Cdecl]<LangIdResult*, void> LangIdResultInit;
-        public static delegate* unmanaged[Cdecl]<LangIdCandidate*, void> LangIdCandidateInit;
-        public static delegate* unmanaged[Cdecl]<IntPtr, LangIdInfo*, int> LangIdGetInfo;
-        public static delegate* unmanaged[Cdecl]<IntPtr, LangIdSessionParams*, IntPtr*, int> LangIdSessionInit;
-        public static delegate* unmanaged[Cdecl]<IntPtr, void> LangIdSessionFree;
-        public static delegate* unmanaged[Cdecl]<IntPtr, delegate* unmanaged[Cdecl]<IntPtr, byte>, IntPtr, void> LangIdSetAbortCallback;
-        public static delegate* unmanaged[Cdecl]<IntPtr, float*, int, LangIdParams*, int> LangIdRun;
-        public static delegate* unmanaged[Cdecl]<IntPtr, LangIdResult*, int> LangIdGetResult;
-        public static delegate* unmanaged[Cdecl]<IntPtr, int, LangIdCandidate*, int> LangIdGetCandidate;
 
         private static readonly object Gate = new object();
         private static string? s_loadedDirectory;
@@ -345,18 +283,6 @@ namespace KoeType
             TokenInit = (delegate* unmanaged[Cdecl]<Token*, void>)Export(lib, "transcribe_token_init");
             NTokens = (delegate* unmanaged[Cdecl]<IntPtr, int>)Export(lib, "transcribe_n_tokens");
             GetToken = (delegate* unmanaged[Cdecl]<IntPtr, int, Token*, int>)Export(lib, "transcribe_get_token");
-            LangIdInfoInit = (delegate* unmanaged[Cdecl]<LangIdInfo*, void>)Export(lib, "transcribe_langid_info_init");
-            LangIdSessionParamsInit = (delegate* unmanaged[Cdecl]<LangIdSessionParams*, void>)Export(lib, "transcribe_langid_session_params_init");
-            LangIdParamsInit = (delegate* unmanaged[Cdecl]<LangIdParams*, void>)Export(lib, "transcribe_langid_params_init");
-            LangIdResultInit = (delegate* unmanaged[Cdecl]<LangIdResult*, void>)Export(lib, "transcribe_langid_result_init");
-            LangIdCandidateInit = (delegate* unmanaged[Cdecl]<LangIdCandidate*, void>)Export(lib, "transcribe_langid_candidate_init");
-            LangIdGetInfo = (delegate* unmanaged[Cdecl]<IntPtr, LangIdInfo*, int>)Export(lib, "transcribe_langid_get_info");
-            LangIdSessionInit = (delegate* unmanaged[Cdecl]<IntPtr, LangIdSessionParams*, IntPtr*, int>)Export(lib, "transcribe_langid_session_init");
-            LangIdSessionFree = (delegate* unmanaged[Cdecl]<IntPtr, void>)Export(lib, "transcribe_langid_session_free");
-            LangIdSetAbortCallback = (delegate* unmanaged[Cdecl]<IntPtr, delegate* unmanaged[Cdecl]<IntPtr, byte>, IntPtr, void>)Export(lib, "transcribe_langid_set_abort_callback");
-            LangIdRun = (delegate* unmanaged[Cdecl]<IntPtr, float*, int, LangIdParams*, int>)Export(lib, "transcribe_langid_run");
-            LangIdGetResult = (delegate* unmanaged[Cdecl]<IntPtr, LangIdResult*, int>)Export(lib, "transcribe_langid_get_result");
-            LangIdGetCandidate = (delegate* unmanaged[Cdecl]<IntPtr, int, LangIdCandidate*, int>)Export(lib, "transcribe_langid_get_candidate");
         }
 
         private static IntPtr Export(IntPtr lib, string name)
@@ -382,11 +308,6 @@ namespace KoeType
             Check(AbiCapabilities, sizeof(Capabilities), "transcribe_capabilities", mismatches);
             Check(AbiToken, sizeof(Token), "transcribe_token", mismatches);
             Check(AbiBackendInitParams, sizeof(BackendInitParams), "transcribe_backend_init_params", mismatches);
-            Check(AbiLangIdInfo, sizeof(LangIdInfo), "transcribe_langid_info", mismatches);
-            Check(AbiLangIdSessionParams, sizeof(LangIdSessionParams), "transcribe_langid_session_params", mismatches);
-            Check(AbiLangIdParams, sizeof(LangIdParams), "transcribe_langid_params", mismatches);
-            Check(AbiLangIdResult, sizeof(LangIdResult), "transcribe_langid_result", mismatches);
-            Check(AbiLangIdCandidate, sizeof(LangIdCandidate), "transcribe_langid_candidate", mismatches);
             if (mismatches.Count > 0)
             {
                 throw new InvalidOperationException("音声認識ライブラリと構造体の配置が一致しません（ABI 不整合）: " + string.Join("; ", mismatches));

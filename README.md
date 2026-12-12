@@ -20,9 +20,9 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 「録音中は他の音をミュート」は初期値オンです。録音中だけ再生音をミュートし、終了・キャンセル時に戻します。マイクの音量は変更しません。設定をオフにした場合はその選択を保存します。アプリの強制終了や、解除時に出力機器が切断されている場合はミュートが残ることがあります。
 
-**1回の録音を1言語**として扱います。自動判別では最初の有声窓（最大30秒）から言語を判定し、残りの窓にも維持します。次の録音では再判定します。表示言語やWindowsの入力言語は判定に使いません。録音途中の異なる言語への切り替えは保証しません。
+**Cohere Transcribe 2 Nanoだけで、言語の自動判別と文字起こしを行います。** 自動判別では最大30秒の区間ごとに音声から判断します。表示言語やキーボードの言語は使いません。
 
-音声認識にはCohere Transcribe 2.0 Nanoを使います。「自動判別」にはVoxLingua107を使用します。短い発話で言語を取り違えるときは「話す言語」を指定してください。
+短い発話や長い録音で言語がぶれる場合は「話す言語」を指定すると、録音全体に適用されます。対応外の言語も、別の言語として文字起こしされることがあります。
 
 ## 使い方
 
@@ -60,12 +60,12 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 ## 録音と認識
 
 - マイクを使うのは録音中だけです。録音中の音声はユーザーの一時フォルダに置き、処理の終了・キャンセル時に削除します。認識結果はメモリ上にだけ保持します。
-- 長い録音は最大30秒ずつ読み出し、同じ録音の言語を維持してCPUで認識します。確定したときに全体を順番どおりに入力します。月間の文字数や録音分数による制限はありません。利用可能なディスク容量など、PCの制約は受けます。
+- 長い録音は最大30秒ずつ読み出し、CPUで認識します。確定したときに全体を順番どおりに入力します。月間の文字数や録音分数による制限はありません。利用可能なディスク容量など、PCの制約は受けます。
 - 短い一言・固有名詞・強い訛りは判別を誤ることがあります。
 
 ## English quick start
 
-Place the cursor in a text field. Tap **Copilot**, speak, then tap it again to insert the text. KoeType recognizes one spoken language per recording on your PC. Choose **Speech language** for a specific language, or keep **Auto-detect** to detect it anew for each recording. In the default mode, you can also hold the key while speaking and release it to finish. **Esc** cancels before insertion. KoeType does not send your message.
+Place the cursor in a text field. Tap **Copilot**, speak, then tap it again to insert the text. Choose **Speech language** to fix the language for the recording, or use **Auto-detect** for local recognition in chunks of up to 30 seconds. Unsupported speech may be transcribed in another language. In the default mode, you can also hold the key while speaking and release it to finish. **Esc** cancels before insertion. KoeType does not send your message.
 
 Click KoeType in the Windows notification area. In **Settings → Recording key**, choose a shortcut or select **Press a key to set…** and press your own. Select **Copilot key (default)** in the same list to switch back. If the text does not reach its field, open **History** to copy it. The globe offers 32 display locales; **System language** is the initial default and follows Windows. Display and speech language are independent.
 
@@ -83,7 +83,6 @@ Windows x64、[.NET 8 SDK（x64）](https://dotnet.microsoft.com/download/dotnet
 | 用途 | 使用しているもの |
 | --- | --- |
 | 音声認識モデル | [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)（Cohere / Cohere Labs、Apache-2.0）。[handy-computer の Q8_0 GGUF 変換版](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf)を使用 |
-| 音声からの言語判定 | [VoxLingua107 ECAPA](https://huggingface.co/speechbrain/lang-id-voxlingua107-ecapa)（Apache-2.0）、handy-computer Q8_0 GGUF |
 | ローカル推論 | [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) |
 | マイク入力 | [NAudio](https://github.com/naudio/NAudio)（Mark Heath ほか、MIT）、Windows WASAPI 共有モード |
 

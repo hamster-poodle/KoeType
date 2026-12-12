@@ -1,13 +1,12 @@
 #requires -Version 7.4
 # Offline end-to-end check of per-recording language identification and native-script output
 # through the dictation path (AudioBuffer windows -> MultilingualRecognizer -> Cohere Transcribe 2.0 Nano).
-# Every case is recorded speech; no microphone is used. Speech in a language the recognizer does not
-# support (Russian, Ukrainian, Indonesian here) must be rejected, never written in another language.
+# No microphone is used. Auto mode is judged by the actual text: Cohere does not emit language codes.
 #   -SamplesDirectory: transcribe.cpp v0.6.0 samples/ (FLEURS clips, CC BY 4.0; jfk.wav).
 #   -KoreanGreeting:   native-speaker 안녕하세요 (default: tests/fixtures/ko-greeting.wav).
 #   -ExtraClips:       optional WAVs (e.g. ambiguous accented Korean). Printed in auto mode, never asserted;
 #                      with the explicit speech language ko they must come out in Hangul.
-# Each recording gets one language. All recordings share one recognizer, so a pinned language would show up.
+# Recordings share one recognizer, so a language hint leaking to the next recording would show up.
 # Only the languages listed below are exercised; others are not claimed by this test.
 param(
     [Parameter(Mandatory)][string]$SamplesDirectory,
@@ -108,13 +107,13 @@ function Test-Recording([string[]]$Clips, [string]$Language, [string[]]$Contains
     $elapsed = $result.Elapsed
 
     $label = (($Clips | ForEach-Object { Split-Path -Leaf $_ }) -join ' + ') + $(if ($Requested) { " [speech language $Requested]" })
-    $detail = ($windows | ForEach-Object { '{0} [lid {1} {2:0.00}] {3} {4:0.0}s {5}ms' -f $_.Language, $_.IdentifiedLanguage, $_.IdentifiedP, $_.Engine, $_.Seconds, $_.Milliseconds }) -join ' | '
+    $detail = ($windows | ForEach-Object { '{0} {1} {2:0.0}s {3}ms' -f ($_.Language ?? 'auto'), $_.Engine, $_.Seconds, $_.Milliseconds }) -join ' | '
     if ($ReportOnly) {
         "INFO  $label"
     } else {
         $problems = @()
         foreach ($w in $windows) {
-            if ($w.Language -ne $Language) { $problems += "window language $($w.Language) != $Language" }
+            if ([string]$w.Language -cne $Requested) { $problems += "unexpected language hint: $($w.Language)" }
             if ($w.Engine -ne 'cohere') { $problems += "window engine $($w.Engine)" }
         }
         if (!$windows.Count) { $problems += 'nothing recognized' }
@@ -151,25 +150,17 @@ try {
     # Language and script only.
     Test-Recording @('fleurs-zh.wav') 'zh'
     Test-Recording @('german.wav') 'de'
-    # Longer than one 30 s window: every window keeps the recording's language and no audio is lost.
+    # Longer than one 30 s window: check output across boundaries in both modes.
     Test-Recording @('ja-long.wav', 'fleurs-ja.wav') 'ja' @('インターネット')
     Test-Recording @($greeting, 'ko-long.wav', 'ko-short.wav') 'ko' @('안녕하세요', '마리')
     Test-Recording @('zh-long.wav', 'zh-short.wav') 'zh' @('核电站')
     Test-Recording @('ar-long.wav') 'ar'
     foreach ($clip in $ExtraClips) { Test-Recording @((Resolve-Path -LiteralPath $clip).Path) '' -ReportOnly }
 
-    # Speech in a language the recognizer can't write is rejected as a whole, never transcribed as another language.
-    foreach ($clips in @(@('fleurs-ru.wav'), @('ru-long.wav', 'fleurs-ru.wav'), @('uk-short.wav'), @('fleurs-id.wav'))) {
-        $label = $clips -join ' + '
-        try {
-            $r = Invoke-Recording $clips
-            $script:failures++; "FAIL  $label was transcribed: $($r.Text)"
-        } catch {
-            $e = $_.Exception; while ($e.InnerException -and $e.GetType().Name -ne 'UnsupportedSpeechLanguageException') { $e = $e.InnerException }
-            if ($e.GetType().Name -eq 'UnsupportedSpeechLanguageException') { "PASS  $label rejected (heard $($e.HeardLanguage))" }
-            else { $script:failures++; "FAIL  $label failed otherwise: $($_.Exception.Message)" }
-        }
-    }
+    Test-Recording @('ja-long.wav', 'fleurs-ja.wav') 'ja' @('インターネット') -Requested ja
+    $quiet = $engine.Transcribe([single[]]::new(16000), (New-Recording ''), [Threading.CancellationToken]::None)
+    if ($quiet -or $engine.LastRun) { throw 'Silence should not start inference' }
+    'PASS  silence skipped'
 
     # Explicit spoken language: fixed for that recording only, no identification, auto stays the default.
     Test-Recording @($greeting) 'ko' @('안녕하세요') -Requested ko

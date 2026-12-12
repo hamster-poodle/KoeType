@@ -110,23 +110,41 @@ async function copy(index,text){if(bridge)return send('copy',{index,text});
 function historyView(){
  if(!state.history.length){card('pad empty').textContent=t('history.empty');return}
  state.history.forEach((text,index)=>{const a=el('article'),p=el('p',text,'sentence');p.dir='auto';a.append(p);
- actions(a,btn(t('history.copy'),()=>copy(index,text)),btn(t('dictionary.correct'),()=>correct(index,text,p)));$('#view').append(a)});
+ // WKWebView can clear the document selection as the button takes focus.
+ let pressed=null;
+ const edit=btn(t('dictionary.correct'),()=>{const span=pressed??selectedSpan(p);pressed=null;correct(index,text,span)});
+ edit.onmousedown=e=>{if(e.button===0){pressed=selectedSpan(p);if(pressed){
+  e.preventDefault();document.addEventListener('mouseup',()=>setTimeout(()=>{pressed=null},0),{once:true,capture:true})
+ }}};
+ edit.onkeydown=edit.onpointercancel=()=>{pressed=null};
+ actions(a,btn(t('history.copy'),()=>copy(index,text)),edit);$('#view').append(a)});
  $('#view').append(btn(t('history.clear'),()=>send('clearHistory'),'clear'))
 }
-function correct(index,text,p){
- const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
- let start=0,end=text.length;if(range&&!range.collapsed&&range.startContainer===p.firstChild&&range.endContainer===p.firstChild){start=range.startOffset;end=range.endOffset}
+function selectedSpan(p){
+ const s=window.getSelection();if(!s?.rangeCount||s.isCollapsed)return null;
+ const r=s.getRangeAt(0);
+ if(!p.contains(r.startContainer)||!p.contains(r.endContainer))return null;
+ const prefix=document.createRange();prefix.selectNodeContents(p);prefix.setEnd(r.startContainer,r.startOffset);
+ const start=prefix.toString().length,end=start+r.toString().length;
+ return end>start?[start,end]:null
+}
+function correct(index,text,span){
+ const [start,end]=span??[0,0];
  const d=modal('dictionary.correct'),fields=el('div',undefined,'fields'),source=el('textarea'),replacement=el('input');
  source.value=text;source.readOnly=true;source.dir=replacement.dir='auto';field(fields,'history.selected',source);field(fields,'dictionary.replacement',replacement);d.append(fields);
  // Textarea offsets are UTF-16 but CR/CRLF are normalized to LF by HTML.
  const normalized=s=>s.replace(/\r\n?/g,'\n');
  const offsets=[0];for(let i=0;i<text.length;i++){if(text[i]==='\r'&&text[i+1]==='\n')i++;offsets.push(i+1)}
  source.focus();source.setSelectionRange(normalized(text.slice(0,start)).length,normalized(text.slice(0,end)).length);
- const apply=remember=>{const a=offsets[source.selectionStart],b=offsets[source.selectionEnd];if(a===b||!replacement.value)return;
+ let a=start,b=end;
+ function capture(){a=offsets[source.selectionStart];b=offsets[source.selectionEnd];sync()}
+ const apply=remember=>{if(a>=b||!replacement.value)return;
  d.close();send('correct',{index,text,start:a,end:b,replacement:replacement.value,remember})};
  const once=btn(t('dictionary.once'),()=>apply(false)),remember=btn(t('dictionary.saveCandidate'),()=>apply(true),'primary');
- function sync(){once.disabled=remember.disabled=!replacement.value||source.selectionStart===source.selectionEnd}
- source.onselect=source.onkeyup=source.onpointerup=replacement.oninput=sync;sync();actions(d,once,remember,closeButton(d))
+ function sync(){once.disabled=remember.disabled=!replacement.value||a>=b}
+ source.onselect=source.onkeyup=source.onpointerup=source.onselectionchange=()=>{if(document.activeElement===source)capture()};
+ source.onblur=()=>{if(source.selectionEnd>source.selectionStart)capture()};
+ replacement.oninput=sync;capture();actions(d,once,remember,closeButton(d))
 }
 // Each match keeps the recognized spelling until another of its group is chosen; Space cycles, Enter inserts.
 let reviewKey='',picks=[],active=0,toggle=()=>{},move=()=>{};

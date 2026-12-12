@@ -136,6 +136,32 @@ int main(void) {
         NSCAssert([state[@"groups"] isEqual:(@[@[@"使用書",@"仕様書",@"試用書"],wave])],@"groups saved, edited in place: %@",state[@"groups"]);
         NSCAssert(![defaults objectForKey:@"dictionary"] && [[defaults objectForKey:@"groups"] count]==2,@"pairs folded into groups on save");
 
+        // Exercise the actual History controls. The selection can be gone by click time on macOS.
+        [p.history insertObject:@"😀 使用\r\n使用を確認" atIndex:0];
+        [p showPage:@"history"];
+        run(p,@"const row=document.querySelector('article'),node=row.querySelector('.sentence').firstChild,"
+              "button=row.querySelector('button:last-child'),s=getSelection();"
+              "s.setBaseAndExtent(node,9,node,7);"
+              "button.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));"
+              "s.removeAllRanges();button.click();"
+              "const src=document.querySelector('dialog textarea'),field=document.querySelector('dialog input');"
+              "if(src.selectionStart!==6||src.selectionEnd!==8)throw Error('lost second occurrence: '+src.selectionStart+':'+src.selectionEnd);"
+              "field.focus();field.value='仕様';field.dispatchEvent(new Event('input'));"
+              "document.querySelector('dialog .actions button').click()",deadline);
+        spin(^{return [p.history.firstObject isEqual:@"😀 使用\r\n仕様を確認"];},deadline);
+        NSCAssert([p.history.firstObject isEqual:@"😀 使用\r\n仕様を確認"] && [storedGroups(defaults) count]==2,@"partial correction only");
+        run(p,@"getSelection().removeAllRanges();document.querySelector('article button:last-child').click();"
+              "const src=document.querySelector('dialog textarea'),field=document.querySelector('dialog input'),save=document.querySelector('dialog .primary');"
+              "field.focus();field.value='利用';field.dispatchEvent(new Event('input'));"
+              "if(!save.disabled)throw Error('unexpected full replacement');"
+              "src.focus();src.setSelectionRange(3,5);src.dispatchEvent(new Event('select'));field.focus();save.click()",deadline);
+        spin(^{return [p.history.firstObject isEqual:@"😀 利用\r\n仕様を確認"];},deadline);
+        NSCAssert([p.history.firstObject isEqual:@"😀 利用\r\n仕様を確認"] &&
+                  [storedGroups(defaults).lastObject isEqual:(@[@"使用",@"利用"])],@"remember selected substring only");
+        saveGroups(defaults,state[@"groups"]);
+        [p showPage:@"dictionary"];
+        puts("PASS: reversed selection, second occurrence, emoji, CRLF, manual selection and dictionary");
+
         // No saved spelling in the result: inserted at once, no review window.
         [p present:@"会議は午後からです。"];
         NSCAssert(!p.review && [p.delivered.lastObject isEqual:@"会議は午後からです。"],@"no-match fast path");

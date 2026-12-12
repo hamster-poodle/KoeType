@@ -7,7 +7,7 @@
 | 環境 | Assets から選ぶファイル | 初期キー |
 | --- | --- | --- |
 | Windows x64・ベータ版 | `KoeType-1.0.1-beta.2-Windows-x64.zip` | Copilot |
-| Apple Silicon・macOS 14以降・開発版 | `KoeType-1.0.1-build9-development-Apple-Silicon.zip` | Control＋Option＋Space |
+| Apple Silicon・macOS 14以降・開発版 | `KoeType-1.0.1-build10-development-Apple-Silicon.zip` | Control＋Option＋Space |
 
 **Windows**：ZIPをすべて展開し、`KoeType.exe` を起動します。Copilotキーがない場合は「設定 → 録音キー」で変更できます。未署名のため、Windowsが警告を表示することがあります。
 
@@ -17,6 +17,7 @@
 
 - **文脈で表記を選択**：「要注意語」に「橋・箸・端」を同じ組で登録してみてください。「川の上のはしを渡り、店ではしを使ってそばを食べた」のような文で、場所ごとに候補を選びます。短文や判断に迷う文では手動で選べます。
 - **権限の設定を案内**：マイクや文字入力の許可が必要なときに、設定画面や対処方法を表示します。入力できなかった文章は「履歴」からコピーできます。
+- **Macの履歴の部分修正**：「選択した語句を修正」で選択範囲が全文に変わる問題を修正しました。
 
 更新前に必要な履歴をコピーし、KoeTypeを終了してください。Windowsでは新版を空のフォルダに展開します。設定と登録語は引き継がれます。
 

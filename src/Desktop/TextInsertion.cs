@@ -1,0 +1,332 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using static KoeType.Desktop.NativeMethods;
+
+namespace KoeType.Desktop
+{
+    internal sealed class InsertOutcome
+    {
+        private InsertOutcome(ResultStatus status, int sent, int total, string? reason)
+        {
+            Status = status;
+            SentChars = sent;
+            TotalChars = total;
+            Reason = reason;
+        }
+
+        public int SentChars { get; }
+
+        public int TotalChars { get; }
+
+        public string? Reason { get; }
+
+        public ResultStatus Status { get; }
+
+        public bool Partly => Status == ResultStatus.PartlyInserted;
+
+        public static InsertOutcome Success(int total, string? note = null) => new InsertOutcome(ResultStatus.Inserted, total, total, note);
+
+        public static InsertOutcome Failed(string reason, int sent = 0, int total = 0) =>
+            new InsertOutcome(sent > 0 ? ResultStatus.PartlyInserted : ResultStatus.NotInserted, sent, total, reason);
+
+        public static InsertOutcome Unconfirmed(string reason, int total) => new InsertOutcome(ResultStatus.Unconfirmed, 0, total, reason);
+    }
+
+    /// <summary>
+    /// Inserts the finished text in one operation at the current selection, only when the start target is still in
+    /// front. Standard edit controls get one undoable EM_REPLACESEL; everything else gets a single paste.
+    /// Neither goes through the IME, so the text cannot be reordered or reconverted. Never sends Enter/Tab.
+    /// </summary>
+    internal static class TextInsertion
+    {
+        private const ushort VK_V = 0x56;
+        private const uint MAPVK_VK_TO_VSC = 0;
+        private static readonly int InputSize = Marshal.SizeOf<INPUT>();
+        private static int busy;
+
+        /// <summary>Line breaks and tabs would act as Enter/Tab in the target, so they become spaces.</summary>
+        public static string Normalize(string? text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            StringBuilder builder = new StringBuilder(text.Length);
+            bool lastWasSpace = false;
+            foreach (char c in text)
+            {
+                bool breakLike = c == '\r' || c == '\n' || c == '\t' || c == '\u2028' || c == '\u2029' || c == '\u0085';
+                if (breakLike || c == ' ')
+                {
+                    if (!lastWasSpace && builder.Length > 0)
+                    {
+                        builder.Append(' ');
+                    }
+
+                    lastWasSpace = true;
+                    continue;
+                }
+
+                if (char.IsControl(c))
+                {
+                    continue;
+                }
+
+                builder.Append(c);
+                lastWasSpace = false;
+            }
+
+            return builder.ToString().Trim();
+        }
+
+        public static async Task<InsertOutcome> RunAsync(
+            string text,
+            TargetSnapshot start,
+            Task<FocusedElementInfo?> startFocusTask,
+            int hotkeyVirtualKey,
+            CancellationToken cancellation,
+            Action? onInputDispatched = null)
+        {
+            if (start.IsEmpty)
+            {
+                return InsertOutcome.Failed("開始したときの入力先を確認できませんでした。");
+            }
+
+            if (start.IsOwnProcess)
+            {
+                return InsertOutcome.Failed("KoeType の画面が選ばれていたため、入力していません。");
+            }
+
+            if (string.IsNullOrEmpty(text))
+            {
+                return InsertOutcome.Failed("入力する文字がありません。");
+            }
+
+            // Ctrl/Alt still held would turn the insertion into shortcuts in the target app.
+            long waitStarted = Environment.TickCount64;
+            while (AnyKeyHeld(hotkeyVirtualKey))
+            {
+                if (cancellation.IsCancellationRequested)
+                {
+                    return InsertOutcome.Failed("取り消したため、入力していません。");
+                }
+
+                if (Environment.TickCount64 - waitStarted > 8000)
+                {
+                    return InsertOutcome.Failed("キーが押されたままだったため、入力していません。");
+                }
+
+                try
+                {
+                    await Task.Delay(30, cancellation).ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    return InsertOutcome.Failed("取り消したため、入力していません。");
+                }
+            }
+
+            FocusedElementInfo? startFocus = await startFocusTask.ConfigureAwait(true);
+            FocusedElementInfo? nowFocus = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(700)).ConfigureAwait(true);
+            if (cancellation.IsCancellationRequested)
+            {
+                return InsertOutcome.Failed("取り消したため、入力していません。");
+            }
+
+            string? problem = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
+            if (problem != null)
+            {
+                return InsertOutcome.Failed(problem);
+            }
+
+            // A second insertion would take this one's temporary clipboard entry for the user's own data.
+            if (Interlocked.Exchange(ref busy, 1) == 1)
+            {
+                return InsertOutcome.Failed("前の入力を処理中のため、入力していません。");
+            }
+
+            try
+            {
+                return await InsertAsync(text, start, startFocus, hotkeyVirtualKey, cancellation, onInputDispatched).ConfigureAwait(true);
+            }
+            finally
+            {
+                Volatile.Write(ref busy, 0);
+            }
+        }
+
+        private static async Task<InsertOutcome> InsertAsync(string text, TargetSnapshot start, FocusedElementInfo? startFocus, int hotkeyVirtualKey, CancellationToken cancellation, Action? onInputDispatched)
+        {
+            string? problem = StillSameTarget(start, hotkeyVirtualKey, cancellation);
+            if (problem != null)
+            {
+                return InsertOutcome.Failed(problem);
+            }
+
+            IntPtr field = start.FocusWindow;
+            if (EditControlInsertion.IsStandardEdit(field))
+            {
+                EditInsertResult edit = await Task.Run(() => EditControlInsertion.TryReplaceSelection(field, text,
+                    () => StillSameTarget(start, hotkeyVirtualKey, cancellation),
+                    () => NotifyDispatched(onInputDispatched))).ConfigureAwait(true);
+                switch (edit.Status)
+                {
+                    case EditInsertStatus.Inserted:
+                        return InsertOutcome.Success(text.Length);
+                    case EditInsertStatus.Partial:
+                        return InsertOutcome.Failed(edit.Reason ?? string.Empty, edit.Inserted, text.Length);
+                    case EditInsertStatus.Refused:
+                        return InsertOutcome.Failed(edit.Reason ?? string.Empty, 0, text.Length);
+                    case EditInsertStatus.Unknown:
+                        return InsertOutcome.Unconfirmed(edit.Reason ?? "入力先を確認してください。", text.Length);
+                }
+
+                // NotApplicable: nothing was changed, so the paste route below is safe.
+            }
+
+            uint fieldPid = 0;
+            if (field != IntPtr.Zero)
+            {
+                GetWindowThreadProcessId(field, out fieldPid);
+            }
+
+            uint[] readers = fieldPid != 0 && fieldPid != start.ProcessId ? new[] { start.ProcessId, fieldPid } : new[] { start.ProcessId };
+            PasteOutcome paste = await ClipboardPaste.RunAsync(
+                text,
+                start.Foreground,
+                readers,
+                () =>
+                {
+                    // Multiple browser fields share one HWND. Recheck the focused UIA element after
+                    // clipboard preparation, as close as possible to the single paste gesture.
+                    string? stop = StillSameTarget(start, hotkeyVirtualKey, cancellation);
+                    if (stop != null) return stop;
+                    var nowFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(600)).GetAwaiter().GetResult();
+                    if (startFocus?.RuntimeId != null && nowFocus?.RuntimeId == null)
+                        return "入力欄を再確認できなかったため、入力していません。";
+                    return TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus)
+                        ?? StillSameTarget(start, hotkeyVirtualKey, cancellation);
+                },
+                () =>
+                {
+                    bool sent = SendPasteKey();
+                    if (sent) NotifyDispatched(onInputDispatched);
+                    return sent;
+                }).ConfigureAwait(true);
+
+            string? note = paste.Reason;
+            if (paste.Restore == ClipboardRestore.Failed)
+                note = (note ?? string.Empty) + "元のクリップボードを完全には戻せませんでした。";
+            switch (paste.Status)
+            {
+                case PasteStatus.Pasted:
+                    return InsertOutcome.Success(text.Length, note);
+                case PasteStatus.Unknown:
+                    return InsertOutcome.Unconfirmed(note ?? "入力先を確認してください。", text.Length);
+                default:
+                    return InsertOutcome.Failed(note ?? "入力していません。");
+            }
+        }
+
+        /// <summary>Thread-agnostic Win32 re-check right before anything reaches the target.</summary>
+        private static string? StillSameTarget(TargetSnapshot start, int hotkeyVirtualKey, CancellationToken cancellation)
+        {
+            if (cancellation.IsCancellationRequested)
+            {
+                return "取り消したため、入力していません。";
+            }
+
+            TargetSnapshot now = TargetSnapshot.Capture();
+            if (now.Foreground != start.Foreground || now.ProcessId != start.ProcessId || now.InMenu ||
+                (start.FocusWindow != IntPtr.Zero && now.FocusWindow != start.FocusWindow))
+            {
+                return "入力先が変わったため、入力していません。";
+            }
+
+            if (AnyKeyHeld(hotkeyVirtualKey))
+            {
+                return "キーが押されたため、入力していません。";
+            }
+
+            return null;
+        }
+
+        /// <summary>Progress display only: runs on the worker thread and can never change the insertion.</summary>
+        private static void NotifyDispatched(Action? onInputDispatched)
+        {
+            try
+            {
+                onInputDispatched?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Error("入力の送出通知", ex);
+            }
+        }
+
+        /// <summary>One Ctrl+V. Any key left down by a partial injection is released again.</summary>
+        private static bool SendPasteKey()
+        {
+            ushort ctrlScan = (ushort)MapVirtualKey(VK_CONTROL, MAPVK_VK_TO_VSC);
+            ushort vScan = (ushort)MapVirtualKey(VK_V, MAPVK_VK_TO_VSC);
+            INPUT[] inputs =
+            {
+                Key(VK_CONTROL, ctrlScan, false),
+                Key(VK_V, vScan, false),
+                Key(VK_V, vScan, true),
+                Key(VK_CONTROL, ctrlScan, true),
+            };
+
+            uint accepted = SendInput((uint)inputs.Length, inputs, InputSize);
+            if (accepted < inputs.Length)
+            {
+                if (accepted == 2)
+                {
+                    SendInput(1, new[] { inputs[2] }, InputSize);
+                }
+
+                if (accepted >= 1)
+                {
+                    SendInput(1, new[] { inputs[3] }, InputSize);
+                }
+            }
+
+            return accepted >= 2;
+        }
+
+        private static bool AnyKeyHeld(int hotkeyVirtualKey)
+        {
+            return IsKeyDown(VK_CONTROL)
+                || IsKeyDown(VK_MENU)
+                || IsKeyDown(VK_SHIFT)
+                || IsKeyDown(VK_LWIN)
+                || IsKeyDown(VK_RWIN)
+                || (hotkeyVirtualKey != 0 && IsKeyDown(hotkeyVirtualKey));
+        }
+
+        private static INPUT Key(int vk, ushort scan, bool up)
+        {
+            return new INPUT
+            {
+                type = INPUT_KEYBOARD,
+                U = new InputUnion
+                {
+                    ki = new KEYBDINPUT
+                    {
+                        wVk = (ushort)vk,
+                        wScan = scan,
+                        dwFlags = up ? KEYEVENTF_KEYUP : 0,
+                    },
+                },
+            };
+        }
+
+        [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
+        private static extern uint MapVirtualKey(uint code, uint mapType);
+
+    }
+}

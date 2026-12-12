@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Muting other sounds while recording: fake-device lifecycle checks, and with -real one short check on this PC's outputs.
+       dotnet run -c Release [-p:KoeTypeSrc=(src folder)], adding the argument "-real" after the run separator. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <KoeTypeSrc Condition="'$(KoeTypeSrc)' == ''">$(MSBuildThisFileDirectory)..\..\src</KoeTypeSrc>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.3.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The service layer as shipped (no desktop UI). -->
+    <Compile Include="$(KoeTypeSrc)\*.cs;$(KoeTypeSrc)\Engine\*.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

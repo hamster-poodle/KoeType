@@ -1,0 +1,314 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Automation;
+
+namespace KoeType.Desktop
+{
+    /// <summary>Where the user was typing when dictation started (Win32 view).</summary>
+    internal sealed class TargetSnapshot
+    {
+        private TargetSnapshot()
+        {
+            ClassName = string.Empty;
+        }
+
+        public IntPtr Foreground { get; private set; }
+
+        public uint ProcessId { get; private set; }
+
+        public uint ThreadId { get; private set; }
+
+        public IntPtr FocusWindow { get; private set; }
+
+        public IntPtr CaretWindow { get; private set; }
+
+        public bool InMenu { get; private set; }
+
+        /// <summary>Caret rectangle in <see cref="CaretWindow"/> client coordinates (position only, no text).</summary>
+        public NativeMethods.RECT CaretClientRect { get; private set; }
+
+        public bool CaretVisible { get; private set; }
+
+        public string ClassName { get; private set; }
+
+        public bool IsEmpty => Foreground == IntPtr.Zero;
+
+        public bool IsOwnProcess => ProcessId == (uint)Environment.ProcessId;
+
+        public static TargetSnapshot Capture()
+        {
+            TargetSnapshot snapshot = new TargetSnapshot();
+            IntPtr foreground = NativeMethods.GetForegroundWindow();
+            if (foreground == IntPtr.Zero)
+            {
+                return snapshot;
+            }
+
+            snapshot.Foreground = foreground;
+            snapshot.ThreadId = NativeMethods.GetWindowThreadProcessId(foreground, out uint processId);
+            snapshot.ProcessId = processId;
+            snapshot.ClassName = NativeMethods.GetWindowClassName(foreground);
+
+            NativeMethods.GUITHREADINFO info = new NativeMethods.GUITHREADINFO();
+            info.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.GUITHREADINFO>();
+            if (snapshot.ThreadId != 0 && NativeMethods.GetGUIThreadInfo(snapshot.ThreadId, ref info))
+            {
+                snapshot.FocusWindow = info.hwndFocus;
+                snapshot.CaretWindow = info.hwndCaret;
+                snapshot.InMenu = (info.flags & (NativeMethods.GUI_INMENUMODE | NativeMethods.GUI_POPUPMENUMODE)) != 0;
+                snapshot.CaretClientRect = info.rcCaret;
+                snapshot.CaretVisible = (info.flags & NativeMethods.GUI_CARETBLINKING) != 0;
+            }
+
+            return snapshot;
+        }
+    }
+
+    /// <summary>The focused element as seen through UI Automation (when the app exposes it).</summary>
+    internal sealed class FocusedElementInfo
+    {
+        public int[]? RuntimeId { get; set; }
+
+        public int ControlTypeId { get; set; }
+
+        public bool IsPassword { get; set; }
+
+        public bool IsEnabled { get; set; }
+
+        public bool? ValueReadOnly { get; set; }
+
+        public bool HasTextPattern { get; set; }
+
+        public static Task<FocusedElementInfo?> QueryAsync(TimeSpan timeout) => QueryAsync(timeout, null);
+
+        /// <summary>
+        /// <paramref name="afterQuery"/> runs on the query thread only after the guard result is published,
+        /// so a slow follow-up (indicator placement) never delays or loses the guard information.
+        /// </summary>
+        public static async Task<FocusedElementInfo?> QueryAsync(TimeSpan timeout, Action<AutomationElement?, FocusedElementInfo?>? afterQuery)
+        {
+            Task<FocusedElementInfo?> query;
+            if (afterQuery == null)
+            {
+                query = Task.Run(() => Query(out _));
+            }
+            else
+            {
+                TaskCompletionSource<FocusedElementInfo?> published = new TaskCompletionSource<FocusedElementInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                query = published.Task;
+                _ = Task.Run(() =>
+                {
+                    AutomationElement? element = null;
+                    FocusedElementInfo? info = null;
+                    try
+                    {
+                        info = Query(out element);
+                    }
+                    finally
+                    {
+                        published.TrySetResult(info);
+                    }
+
+                    try
+                    {
+                        afterQuery(element, info);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                });
+            }
+
+            Task finished = await Task.WhenAny(query, Task.Delay(timeout)).ConfigureAwait(false);
+            if (finished == query)
+            {
+                return await query.ConfigureAwait(false);
+            }
+
+            // A hung provider must not block dictation; observe the late result silently.
+            _ = query.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            return null;
+        }
+
+        private static FocusedElementInfo? Query(out AutomationElement? focused)
+        {
+            focused = null;
+            try
+            {
+                AutomationElement? element = AutomationElement.FocusedElement;
+                if (element == null)
+                {
+                    return null;
+                }
+
+                focused = element;
+                AutomationElement.AutomationElementInformation current = element.Current;
+                FocusedElementInfo info = new FocusedElementInfo
+                {
+                    RuntimeId = element.GetRuntimeId(),
+                    ControlTypeId = current.ControlType?.Id ?? 0,
+                    IsPassword = current.IsPassword,
+                    IsEnabled = current.IsEnabled,
+                };
+
+                if (element.TryGetCurrentPattern(ValuePattern.Pattern, out object valuePattern) && valuePattern is ValuePattern value)
+                {
+                    info.ValueReadOnly = value.Current.IsReadOnly;
+                }
+
+                info.HasTextPattern = element.TryGetCurrentPattern(TextPattern.Pattern, out _);
+                return info;
+            }
+            catch (Exception)
+            {
+                // ElementNotAvailable, COM errors, providers that refuse: treat as unknown.
+                return null;
+            }
+        }
+
+        public bool SameElementAs(FocusedElementInfo other)
+        {
+            if (RuntimeId == null || other.RuntimeId == null)
+            {
+                return true;
+            }
+
+            return RuntimeId.SequenceEqual(other.RuntimeId);
+        }
+    }
+
+    internal static class TargetGuard
+    {
+        private static readonly int[] NonTextControlTypes =
+        {
+            ControlType.Button.Id,
+            ControlType.CheckBox.Id,
+            ControlType.RadioButton.Id,
+            ControlType.Hyperlink.Id,
+            ControlType.Menu.Id,
+            ControlType.MenuBar.Id,
+            ControlType.MenuItem.Id,
+            ControlType.List.Id,
+            ControlType.ListItem.Id,
+            ControlType.Tree.Id,
+            ControlType.TreeItem.Id,
+            ControlType.Tab.Id,
+            ControlType.TabItem.Id,
+            ControlType.ScrollBar.Id,
+            ControlType.Slider.Id,
+            ControlType.Image.Id,
+            ControlType.TitleBar.Id,
+            ControlType.ToolBar.Id,
+            ControlType.SplitButton.Id,
+            ControlType.ProgressBar.Id,
+            ControlType.StatusBar.Id,
+            ControlType.Header.Id,
+            ControlType.HeaderItem.Id,
+            ControlType.Thumb.Id,
+        };
+
+        private static readonly string[] ShellClasses = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd" };
+
+        private static int? ownIntegrity;
+
+        /// <summary>Returns null when it is safe to type, otherwise a short Japanese reason.</summary>
+        public static string? Check(TargetSnapshot start, FocusedElementInfo? startFocus, TargetSnapshot now, FocusedElementInfo? nowFocus)
+        {
+            if (start.IsEmpty)
+            {
+                return "開始したときの入力先を確認できませんでした。";
+            }
+
+            if (start.IsOwnProcess)
+            {
+                return "KoeType の画面が選ばれていたため、入力していません。";
+            }
+
+            if (!NativeMethods.IsWindow(start.Foreground))
+            {
+                return "入力先のウィンドウが閉じられました。";
+            }
+
+            if (now.Foreground != start.Foreground)
+            {
+                return "話し始めたときと別のウィンドウが前面にあるため、入力していません。";
+            }
+
+            if (NativeMethods.IsIconic(start.Foreground) || !NativeMethods.IsWindowVisible(start.Foreground))
+            {
+                return "入力先のウィンドウが最小化されています。";
+            }
+
+            if (now.InMenu)
+            {
+                return "メニューが開いているため、入力していません。";
+            }
+
+            if (start.FocusWindow != IntPtr.Zero && now.FocusWindow != start.FocusWindow)
+            {
+                return "入力欄の選択が変わったため、入力していません。";
+            }
+
+            if (startFocus != null && nowFocus != null && !startFocus.SameElementAs(nowFocus))
+            {
+                return "入力欄の選択が変わったため、入力していません。";
+            }
+
+            foreach (string shellClass in ShellClasses)
+            {
+                if (string.Equals(start.ClassName, shellClass, StringComparison.Ordinal))
+                {
+                    return "デスクトップやタスクバーには入力できません。";
+                }
+            }
+
+            FocusedElementInfo? focus = nowFocus ?? startFocus;
+            if (focus != null)
+            {
+                if (focus.IsPassword)
+                {
+                    return "パスワード欄には入力しません。";
+                }
+
+                if (!focus.IsEnabled)
+                {
+                    return "選ばれている欄は入力できない状態です。";
+                }
+
+                if (IsTextControl(focus.ControlTypeId))
+                {
+                    if (focus.ValueReadOnly == true)
+                    {
+                        return "選ばれている欄は読み取り専用です。";
+                    }
+                }
+                else if (focus.ValueReadOnly != false && Array.IndexOf(NonTextControlTypes, focus.ControlTypeId) >= 0)
+                {
+                    return "文字を入力できる欄が選ばれていません。";
+                }
+            }
+
+            if (IsHigherIntegrity(start.ProcessId))
+            {
+                return "管理者として実行中のアプリには入力できません。";
+            }
+
+            return null;
+        }
+
+        private static bool IsTextControl(int controlTypeId)
+        {
+            return controlTypeId == ControlType.Edit.Id || controlTypeId == ControlType.Document.Id;
+        }
+
+        private static bool IsHigherIntegrity(uint processId)
+        {
+            ownIntegrity ??= NativeMethods.GetProcessIntegrityLevel((uint)Environment.ProcessId) ?? 0x2000;
+            int? target = NativeMethods.GetProcessIntegrityLevel(processId);
+
+            // Unreadable token: almost always an elevated process, where input would be silently dropped (UIPI).
+            return target == null || target.Value > ownIntegrity.Value;
+        }
+    }
+}

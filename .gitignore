@@ -1,0 +1,16 @@
+/app/
+/model-lab/
+bin/
+obj/
+*.zip
+*.gguf
+*.part
+.DS_Store
+.vs/
+.env*
+node_modules/
+/preview/*
+!/preview/mac/
+!/preview/press-key/
+/preview/press-key/*
+!/preview/press-key/locales.json

@@ -1,0 +1,6 @@
+path,sha256,url
+models/lang-id-voxlingua107-ecapa-Q8_0.gguf,063e6cb0af3d53085fc7d68356dfde5ecee2ffa7bc79855f7e4ff930081bfe3a,https://huggingface.co/handy-computer/lang-id-voxlingua107-ecapa-gguf/resolve/e59f0f3847e77723b7d58447ef9456fa0c7e9436/lang-id-voxlingua107-ecapa-Q8_0.gguf
+models/cohere-transcribe-2.0-nano-Q8_0.gguf,2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89,https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf
+licenses/Cohere-Apache-2.0.txt,cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30,https://www.apache.org/licenses/LICENSE-2.0.txt
+licenses/VoxLingua107-ECAPA-Apache-2.0.txt,cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30,https://huggingface.co/handy-computer/lang-id-voxlingua107-ecapa-gguf/resolve/e59f0f3847e77723b7d58447ef9456fa0c7e9436/LICENSE
+licenses/VoxLingua107-ECAPA-NOTICE.txt,1a7a8193737690a896a21f8e2972b01e0d79af5fd8bf9cda74cb58e5449bb42c,https://huggingface.co/handy-computer/lang-id-voxlingua107-ecapa-gguf/resolve/e59f0f3847e77723b7d58447ef9456fa0c7e9436/NOTICE

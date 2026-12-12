@@ -1,0 +1,1 @@
+`ko-greeting.wav` は HappyMidnight による [「안녕하세요.ogg」](https://commons.wikimedia.org/wiki/File:안녕하세요.ogg) の発音録音です。[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) に基づき、認識テスト用に Ogg から 16 kHz・モノラル・16 bit PCM の WAV に変換しました。変換後の録音も同じライセンスです。

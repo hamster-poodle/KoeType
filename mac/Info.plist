@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.koetype.dictation</string>
+  <key>CFBundleExecutable</key><string>KoeType</string>
+  <key>CFBundleName</key><string>KoeType</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.3.2</string>
+  <key>CFBundleVersion</key><string>6</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>録音キーを押したときに、話した言葉をMac内で文字にします。</string>
+</dict></plist>

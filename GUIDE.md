@@ -6,7 +6,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 対応言語：日本語、英語、中国語、韓国語、アラビア語、ドイツ語、ギリシャ語、スペイン語、フランス語、イタリア語、オランダ語、ポーランド語、ポルトガル語、ベトナム語。
 
-本体は [MIT License](LICENSE) です。モデルはApache-2.0で、同梱ライブラリには[それぞれの利用条件](THIRD_PARTY.md)が適用されます。
+本体と表記選択モデルはMIT、音声認識モデルはApache-2.0です。[ライセンスと配布元](THIRD_PARTY.md)
 
 ## Windows版を使う（x64）
 
@@ -14,13 +14,13 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 2. 展開した `KoeType` フォルダの `KoeType.exe` を起動します。モデルと.NET 10は同梱済みです。`VCRUNTIME140` や `MSVCP140` が見つからない場合は、Microsoftの [Visual C++ x64 ランタイム](https://aka.ms/vs/17/release/vc_redist.x64.exe) をインストールしてください。
 3. メモ帳の入力欄で **Copilotキー** を押し、話したあとでもう一度押します。キーがない場合は **設定 → 録音キー** で別のキーを選べます。取り消しは **Esc** です。
 
-マイクの利用が拒否されたときは、Windowsの「設定 → プライバシーとセキュリティ → マイク」で、デスクトップアプリのマイクアクセスをオンにしてください。許可したらもう一度録音キーを押してください。
+マイクの利用が拒否されたときは、Windowsの「設定 → プライバシーとセキュリティ → マイク」で、デスクトップアプリのマイクアクセスをオンにしてください。Windows版1.0.1 Beta 1以降はこの画面が自動で開きます。許可したらもう一度録音キーを押してください。
 
-管理者として実行中のアプリなどに入力できなかった場合は、「履歴」から文章をコピーし、入力欄で **Ctrl＋V** を押してください。
+管理者として実行中のアプリなどに権限の違いで入力できなかった場合、1.0.1 Beta 1以降は画面右下に理由と「最後の結果をコピー」が表示されます。コピーしてから入力欄で **Ctrl＋V** を押してください。表示が消えた後も「履歴」からコピーできます。
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.2-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
@@ -30,11 +30,13 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 2. 初回起動時の案内に従って、マイクと文字入力を許可します。後から変更するには、「システム設定 → プライバシーとセキュリティ」の「マイク」と「アクセシビリティ」でKoeTypeをオンにします。
 3. テキストエディットなどの入力欄で **Control＋Option＋Space** を押して話し、もう一度押して確定します。「取り消す」はメニューにあります。入力欄が変わった場合や挿入に対応しないアプリでは「履歴からコピー」を使えます。
 
-**開発版について：** アドホック署名でAppleの公証は未取得のため、macOSが起動を制限することがあります。M1 Macで音声ファイルの認識・設定・候補選択を確認しました。マイク録音から他アプリへの自動入力までの通し動作は未確認です。
+Mac版1.0.1以降は、文字入力の許可がないまま確定すると、文章を履歴に残してシステム設定の該当画面を自動で開きます。KoeTypeをオンにすると、次の録音から自動入力できます。今回の文章は「履歴からコピー」で取り出せます。
+
+**開発版について：** アドホック署名でAppleの公証は未取得のため、macOSが起動を制限することがあります。M1 Macで日本語音声ファイルの認識、表記の自動選択、手動確認、設定画面を検証しました。実マイクから他アプリへの入力までの通し動作は未確認です。
 
 **設定：** メニューバーの「KoeType」→「設定…」で録音キーを押して指定できます。録音モード（短押しで切替／長押しで離して確定）、話す言語（自動判別＋Cohere Transcribe 2.0 Nanoの14言語）、表示言語、録音中のミュート、ログイン時の自動起動もここで変更します。ミュートは既定の出力機器が対応するときに有効です。システムがログイン項目の承認を要求した場合は、macOSの設定を開きます。0.3からWhisperを同梱していません。
 
-「履歴…」は直近20件を表示します。結果をコピーするほか、間違った部分を選んで今回だけ修正したり、「変換候補に登録」で要注意語として残したりできます。認識結果に要注意語が含まれるときだけ、入力前に「確定前の入力」が開きます。各箇所は認識したままの表記が選ばれています。**↑/↓** または **Space** で候補を切り替え、**←/→** で箇所を移り、**Enter** で入力します。Escまたはウィンドウを閉じると入力せず、認識したままの文を履歴に残します。要注意語が含まれない結果は、そのまま入力します。「要注意語…」から登録語句を管理できます。履歴は終了時に消え、設定と要注意語はMacに残ります。
+「履歴…」は直近20件を表示します。結果をコピーするほか、間違った部分を選んで今回だけ修正したり、「変換候補に登録」で要注意語として残したりできます。要注意語の表記を自動で決められない場合は「確定前の入力」が開きます。各箇所は認識したままの表記が選ばれています。**↑/↓** または **Space** で候補を切り替え、**←/→** で箇所を移り、**Enter** で入力します。Escまたはウィンドウを閉じると入力せず、認識したままの文を履歴に残します。要注意語が含まれない結果は、そのまま入力します。「要注意語…」から登録語句を管理できます。履歴は終了時に消え、設定と要注意語はMacに残ります。
 
 Mac版は録音と認識結果を一時ディレクトリに書き、通常の処理終了・キャンセル時に削除します。強制終了時には残ることがあります。
 
@@ -69,9 +71,9 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 ### 履歴から誤変換を直す
 
-「要注意語」には、似た表記を1組として登録します。たとえば **吸収・給仕様・旧仕様** を同じ行に登録すると、どの表記を認識しても3つすべてから選べます。登録順に優先度はありません。以前の2語の登録も両方から候補が出ます。登録語を含まない文章はそのまま入力します。
+「要注意語」には、間違えやすい表記を1組として登録します。たとえば **橋・箸・端** を登録して「川の上のはしを渡り、店ではしを使ってそばを食べた」と話すと、同じ「はし」でも場所ごとに「橋」と「箸」を選べます。登録順に優先度はありません。登録語を含まない文章はそのまま入力します。
 
-Windowsでは認識した表記が最初に選ばれています。同じ言葉が2回あっても別々に選べます。前の箇所に戻っても選択は残ります。
+Windows・Macとも、端末内のmmBERT-smallが文脈を読み、登録した候補の中から箇所ごとに表記を選びます。すべての箇所で候補の点差が大きい場合はそのまま入力します。短文や判断が分かれる文、モデルの準備中は、認識した表記から手動で選べます。Windowsでは前の箇所に戻っても選択は残ります。
 
 | キー | 操作 |
 | --- | --- |
@@ -120,7 +122,11 @@ Place the cursor in a text field. Press the recording shortcut, speak, then pres
 
 **Speech language** defaults to **Auto-detect**. Choose a language to use it for the entire recording. The display language is independent of the speech language.
 
+Group frequently confused spellings in **Words to review**. KoeType selects from those spellings locally using context, and asks you to confirm when uncertain. The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
+
 ## ソースと再ビルド
+
+表記モデルの初回作成には Python 3.12 と `python -m pip install onnx==1.21.0 numpy==2.5.5` が必要です。アプリの利用時には不要です。
 
 ### Windows
 
@@ -136,7 +142,8 @@ Windows x64、[.NET 10 SDK（x64）](https://dotnet.microsoft.com/download/dotne
 | 用途 | 使用しているもの |
 | --- | --- |
 | 音声認識モデル | [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)（Cohere / Cohere Labs、Apache-2.0）。[handy-computer の Q8_0 GGUF 変換版](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf)を使用 |
-| ローカル推論 | [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0) |
+| 表記の選択 | [mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small)（JHU-CLSP、MIT）のINT8版 |
+| ローカル推論 | [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0)・[ONNX Runtime](https://github.com/microsoft/onnxruntime) |
 | マイク入力 | [NAudio](https://github.com/naudio/NAudio)（Mark Heath ほか、MIT）、Windows WASAPI 共有モード |
 
 モデルの発表日・変換元・再配布条件は [THIRD_PARTY.md](THIRD_PARTY.md) を参照してください。Windows版の第三者ライセンスは `KoeType.exe` と同じ階層の `licenses` および `native\licenses` にあります。
@@ -147,6 +154,6 @@ Windowsのテストは `dotnet run -c Release --project tests/recording-mute` �
 
 Apple SiliconのMacにXcode Command Line Tools、.NET 10 SDK、Python 3を用意し、リポジトリ直下から `bash mac/build.sh --adhoc` を実行します。同名のZIPがあるとビルドは止まります。
 
-設定画面とネイティブ処理の結合試験は `bash mac/tests/check.sh`、画面単体は `node preview/mac/ui.test.mjs`（PlaywrightとChromiumが必要）で実行できます。
+設定画面とネイティブ処理の結合試験は `bash mac/tests/check.sh`、配布版の表記選択を含める場合は `KOETYPE_TEST_APP="/Applications/KoeType.app" bash mac/tests/check.sh` を実行します。
 
 Mac配布版のビルドでは、`KOETYPE_SIGN_IDENTITY` にキーチェーン内の既存の Developer ID Application 署名IDを指定します。更新ごとに同じ開発チーム・バンドルIDを使い、`/Applications/KoeType.app` を更新してください。開発用の `bash mac/build.sh --adhoc` は別名のZIPになり、更新前のアクセシビリティ許可の引き継ぎには使えません。既存のアドホック版から署名版へ初めて移るときは、再許可が必要になる場合があります。

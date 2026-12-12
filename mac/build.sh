@@ -7,7 +7,8 @@ release="KoeType-${version}-Apple-Silicon.zip"
 identity=${KOETYPE_SIGN_IDENTITY:-}
 if [[ ${1:-} == --adhoc ]]; then
   identity=-
-  release="KoeType-${version}-development-Apple-Silicon.zip"
+  build=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" Info.plist)
+  release="KoeType-${version}-build${build}-development-Apple-Silicon.zip"
 elif [[ -z "$identity" || "$identity" == "-" ]]; then
   echo "Set KOETYPE_SIGN_IDENTITY to the release Developer ID Application identity, or use --adhoc for local testing." >&2
   exit 2
@@ -32,6 +33,7 @@ dotnet publish engine/Engine.csproj -c Release -r osx-arm64 --self-contained \
 cp "$tmp/engine/Engine" "$bin/"
 mkdir -p "$res/models" "$res/ui"
 python3 model-assets.py "$res"
+python3 ../spelling/prepare.py "$res"
 cp ../preview/mac/index.html "$res/ui/"
 python3 menu-locales.py "$res/menu.json"
 cp ../THIRD_PARTY.md "$res/licenses/"
@@ -46,6 +48,14 @@ print(next(Path(root)/pack for root in roots if (Path(root)/pack/"LICENSE.TXT").
 PY
 )
 cp "$runtime"/{LICENSE,THIRD-PARTY-NOTICES}.TXT "$res/licenses/"
+ort=$(python3 - <<'PY'
+import json
+from pathlib import Path
+roots = json.load(open("engine/obj/project.assets.json"))["packageFolders"]
+print(next(p for root in roots if (p := Path(root)/"microsoft.ml.onnxruntime/1.31.0").is_dir()))
+PY
+)
+for notice in LICENSE ThirdPartyNotices.txt; do cp "$ort/$notice" "$res/licenses/onnxruntime-$notice"; done
 archive=transcribe-native-0.6.0-macos-arm64-metal.tar.gz
 curl -fL "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/$archive" -o "$tmp/$archive"
 (cd "$tmp"; echo "fd0449374270bf29e38669dbb503d9ab646b0ee6f04a6fff208f2e76c41bde2a  $archive" | shasum -a 256 -c -)

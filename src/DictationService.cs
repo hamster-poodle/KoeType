@@ -88,23 +88,29 @@ internal sealed class DictationService : IDisposable
 
     private DictationCapture OpenCapture(RecordingLanguage language, bool muteOtherSounds)
     {
+        if (MicrophoneAccess.BlockedInSettings()) throw new MicrophoneAccessDeniedException();
+        WasapiCapture microphone;
         try
         {
             using var devices = new MMDeviceEnumerator();
             using var input = devices.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
-            var microphone = new WasapiCapture(input, false, 40)
+            microphone = new WasapiCapture(input, false, 40)
             {
                 WaveFormat = new WaveFormat(AudioBuffer.SampleRate, 16, 1)
             };
-            // The capture owns the lease from here and releases it however the recording ends or fails to start.
-            var outputMute = muteOtherSounds ? OutputMuteLease.AcquireSystem() : null;
-            return new DictationCapture(microphone, (samples, token) => Recognize(samples, language, token), outputMute);
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        catch (Exception ex) when (MicrophoneAccess.IsDeviceDenial(ex))
         {
-            throw new InvalidOperationException(
-                "マイクを開けません。Windows の「サウンド」で既定の入力を、プライバシー設定でマイクへのアクセスを確認してください。", ex);
+            throw new MicrophoneAccessDeniedException(ex);
         }
+        catch (System.Runtime.InteropServices.COMException ex)
+        {
+            throw new InvalidOperationException("マイクを開けません。Windows のサウンド設定を確認してください。", ex);
+        }
+        // The capture owns the lease from here and releases it however the recording ends or fails to start.
+        var outputMute = muteOtherSounds ? OutputMuteLease.AcquireSystem() : null;
+        return new DictationCapture(microphone, (samples, token) => Recognize(samples, language, token),
+            outputMute, MicrophoneAccess.BlockedInSettings);
     }
 
     private string Recognize(float[] samples, RecordingLanguage language, CancellationToken token)

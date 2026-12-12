@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -25,6 +26,7 @@ namespace KoeType.Desktop
         private readonly ToolStripMenuItem openItem;
         private readonly ToolStripMenuItem exitItem;
         private MainWindow? window;
+        private InputAccessNotice? inputNotice;
         private bool copyFailed;
         private bool exiting;
 
@@ -92,6 +94,9 @@ namespace KoeType.Desktop
             };
 
             controller.StateChanged += (_, _) => UpdateTray();
+            controller.MicrophoneAccessDenied += OpenMicrophoneSettings;
+            controller.InputBlocked += OfferCopy;
+            history.Changed += (_, _) => DismissNotice();
             hotkeys.RegistrationChanged += (_, _) => UpdateTray();
             UiLanguage.Changed += OnUiLanguageChanged;
             Application.ThreadException += OnThreadException;
@@ -146,6 +151,36 @@ namespace KoeType.Desktop
             RefreshTrayText();
         }
 
+        private void OpenMicrophoneSettings()
+        {
+            if (exiting) return;
+            DismissNotice();
+            try
+            {
+                Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                DesktopLog.Error("マイクのプライバシー設定", ex);
+                MessageBox.Show(UiLanguage.Message(MicrophoneAccess.Advice), "KoeType",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private void OfferCopy(DictationResult result)
+        {
+            if (exiting) return;
+            DismissNotice();
+            inputNotice = new InputAccessNotice(result, ClipboardHelper.TrySetText);
+            inputNotice.FormClosed += (_, _) => inputNotice = null;
+            inputNotice.Show();
+        }
+
+        private void DismissNotice()
+        {
+            inputNotice?.Close();
+        }
+
         private void OnUiLanguageChanged(object? sender, EventArgs e)
         {
             ui.Post(_ =>
@@ -170,7 +205,7 @@ namespace KoeType.Desktop
         {
             stopItem.Text = UiLanguage.Text("desktop.tray.stop", "録音を終えて入力", "Stop and insert text");
             cancelItem.Text = UiLanguage.Text("desktop.tray.cancel", "取り消し", "Cancel");
-            copyLastItem.Text = UiLanguage.Text("desktop.tray.copyLast", "最後の結果をコピー", "Copy last result");
+            copyLastItem.Text = InputAccessNotice.CopyLabel;
             openItem.Text = UiLanguage.Text("desktop.tray.settings", "設定…", "Settings…");
             exitItem.Text = UiLanguage.Text("desktop.tray.exit", "終了", "Exit");
         }
@@ -221,6 +256,7 @@ namespace KoeType.Desktop
             }
 
             DictationPhase phase = controller.Phase;
+            if (phase != DictationPhase.Idle) DismissNotice();
             tray.Icon = phase == DictationPhase.Recording
                 ? icons.Recording
                 : hotkeys.IsRegistered || hotkeys.IsSuspended ? icons.Idle : icons.Warning;
@@ -273,6 +309,7 @@ namespace KoeType.Desktop
             }
 
             exiting = true;
+            DismissNotice();
             UiLanguage.Changed -= OnUiLanguageChanged;
             SystemEvents.SessionEnding -= OnSessionEnding;
             Application.ThreadException -= OnThreadException;

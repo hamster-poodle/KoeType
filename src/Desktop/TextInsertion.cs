@@ -27,6 +27,11 @@ namespace KoeType.Desktop
 
         public bool Partly => Status == ResultStatus.PartlyInserted;
 
+        public bool OfferCopy { get; private init; }
+
+        public static InsertOutcome Blocked(string reason) =>
+            new InsertOutcome(ResultStatus.NotInserted, 0, 0, reason) { OfferCopy = true };
+
         public static InsertOutcome Success(int total, string? note = null) => new InsertOutcome(ResultStatus.Inserted, total, total, note);
 
         public static InsertOutcome Failed(string reason, int sent = 0, int total = 0) =>
@@ -137,11 +142,8 @@ namespace KoeType.Desktop
                 return InsertOutcome.Failed("取り消したため、入力していません。");
             }
 
-            string? problem = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
-            if (problem != null)
-            {
-                return InsertOutcome.Failed(problem);
-            }
+            InsertOutcome? problem = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
+            if (problem != null) return problem;
 
             // A second insertion would take this one's temporary clipboard entry for the user's own data.
             if (Interlocked.Exchange(ref busy, 1) == 1)
@@ -197,6 +199,7 @@ namespace KoeType.Desktop
             }
 
             uint[] readers = fieldPid != 0 && fieldPid != start.ProcessId ? new[] { start.ProcessId, fieldPid } : new[] { start.ProcessId };
+            InsertOutcome? refusal = null;
             PasteOutcome paste = await ClipboardPaste.RunAsync(
                 text,
                 start.Foreground,
@@ -208,10 +211,11 @@ namespace KoeType.Desktop
                     string? stop = StillSameTarget(start, hotkeyVirtualKey, cancellation);
                     if (stop != null) return stop;
                     var nowFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(600)).GetAwaiter().GetResult();
+                    refusal = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
+                    if (refusal != null) return refusal.Reason;
                     if (nowFocus?.RuntimeId is not { Length: > 0 })
                         return "入力欄を再確認できなかったため、入力していません。";
-                    return TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus)
-                        ?? StillSameTarget(start, hotkeyVirtualKey, cancellation);
+                    return StillSameTarget(start, hotkeyVirtualKey, cancellation);
                 },
                 () =>
                 {
@@ -230,6 +234,7 @@ namespace KoeType.Desktop
                 case PasteStatus.Unknown:
                     return InsertOutcome.Unconfirmed(note ?? "入力先を確認してください。", text.Length);
                 default:
+                    if (refusal?.OfferCopy == true && note != null) return InsertOutcome.Blocked(note);
                     return InsertOutcome.Failed(note ?? "入力していません。");
             }
         }

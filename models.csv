@@ -1,3 +1,4 @@
 path,sha256,url
 models/cohere-transcribe-2.0-nano-Q8_0.gguf,2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89,https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf
 licenses/Cohere-Apache-2.0.txt,cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30,https://www.apache.org/licenses/LICENSE-2.0.txt
+licenses/mmBERT-MIT.txt,6ece9b1d32c0963e36ac7ce8615285d3130f8ace2e596d4ee6fa3e74257103a6,https://raw.githubusercontent.com/jhu-clsp/mmBERT/3c25f01713dc73a013f0a67c5d4336c42345fd07/LICENSE

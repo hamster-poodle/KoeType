@@ -5,17 +5,23 @@
 #import <WebKit/WebKit.h>
 #import "OutputMute.h"
 #import "CorrectionRules.h"
+#include <fcntl.h>
 
-static id attr(AXUIElementRef element, CFStringRef key) {
-    CFTypeRef value = NULL;
-    if (!element || AXUIElementCopyAttributeValue(element, key, &value) != kAXErrorSuccess) return nil;
-    return CFBridgingRelease(value);
-}
-static id focused(void) {
+static AXError focusedInput(id *target) {
     AXUIElementRef system = AXUIElementCreateSystemWide();
-    id value = attr(system, kAXFocusedUIElementAttribute);
+    CFTypeRef value = NULL;
+    AXError error = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute, &value);
     CFRelease(system);
-    return value;
+    if (error != kAXErrorSuccess) return error;
+    if (!value) return kAXErrorNoValue;
+    id field = CFBridgingRelease(value);
+    CFTypeRef subrole = NULL;
+    error = AXUIElementCopyAttributeValue((__bridge AXUIElementRef)field, kAXSubroleAttribute, &subrole);
+    // An ordinary input may not have a subrole. Don't discard an actual AX failure.
+    if (error != kAXErrorSuccess && error != kAXErrorAttributeUnsupported && error != kAXErrorNoValue) return error;
+    if ([CFBridgingRelease(subrole) isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole]) return kAXErrorInvalidUIElement;
+    *target = field;
+    return kAXErrorSuccess;
 }
 static void notice(NSString *message) {
     NSAlert *alert = [NSAlert new];
@@ -36,6 +42,8 @@ static NSArray<NSString *> *speechLanguages(void) {
 @property(strong) AVAudioRecorder *recorder;
 @property(strong) NSURL *dir;
 @property(strong) NSTask *worker;
+@property(strong) NSTask *speller;
+@property BOOL spellingReady;
 @property(strong) id target;
 @property pid_t pid;
 @property BOOL requesting;
@@ -78,6 +86,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     return item;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    [self startSpeller];
     self.history = [NSMutableArray array];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"mode":@"tapOrHold",@"display":@"system",@"speech":@"auto",@"mute":@YES}];
     self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
@@ -91,7 +100,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     self.cancelItem = [self item:@"取り消す" action:@selector(cancel:) menu:menu];
     self.historyItem = [self item:@"履歴からコピー" action:nil menu:menu];
     self.keyItem = [self item:@"録音キー…" action:@selector(chooseKey:) menu:menu];
-    [self item:@"文字入力を許可…" action:@selector(permission:) menu:menu];
+    [self item:@"文字入力を許可…" action:@selector(openTextInputSettings:) menu:menu];
     [menu addItem:NSMenuItem.separatorItem];
     [self item:@"終了" action:@selector(quit:) menu:menu];
     self.status.menu = menu;
@@ -115,7 +124,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     if ([prefs boolForKey:@"InitialPermissionsOffered"]) return;
     void (^offerTextInput)(void)=^{
         if (![prefs boolForKey:@"InitialPermissionsOffered"]) {
-            if (!AXIsProcessTrusted()) [self permission:nil];
+            if (![self hasTextInputPermission]) [self requestTextInputPermission];
             [prefs setBool:YES forKey:@"InitialPermissionsOffered"];
         }
     };
@@ -223,21 +232,26 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:sender.representedObject forType:NSPasteboardTypeString];
 }
-- (void)permission:(id)sender {
-    if (sender) {
-        NSURL *pane = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
-        if (![NSWorkspace.sharedWorkspace openURL:pane])
-            notice(@"システム設定の「プライバシーとセキュリティ」→「アクセシビリティ」を開いてください。");
-        return;
-    }
+- (BOOL)hasTextInputPermission {
+    return AXIsProcessTrusted();
+}
+- (void)requestTextInputPermission {
     AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge NSString *)kAXTrustedCheckOptionPrompt:@YES});
+}
+- (void)openTextInputSettings:(id)sender {
+    NSURL *pane = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
+    if (![NSWorkspace.sharedWorkspace openURL:pane])
+        notice(@"システム設定の「プライバシーとセキュリティ」→「アクセシビリティ」でKoeTypeを許可してください。");
+}
+- (void)showUnavailableTargetNotice {
+    notice(@"入力先を確認できなかったため、メニューの「履歴からコピー」に残しました。");
 }
 - (void)toggle:(id)sender {
     if (self.worker || self.requesting || self.choosingKey || self.permissionSheet || self.review) return;
     if (self.recorder) { [self finish]; return; }
-    id target = AXIsProcessTrusted() ? focused() : nil;
-    self.target = target && [attr((__bridge AXUIElementRef)target,kAXSubroleAttribute)
-        isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole] ? nil : target;
+    id target = nil;
+    if ([self hasTextInputPermission]) focusedInput(&target);
+    self.target = target;
     self.pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     NSUInteger generation = ++self.generation;
     self.finishOnOpen=NO;
@@ -315,9 +329,67 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     if (![task launchAndReturnError:&error]) { self.worker = nil; [self cleanFiles]; notice(error.localizedDescription); }
     [self refresh];
 }
+- (void)startSpeller {
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Engine"];
+    task.arguments = @[@"--spelling", NSBundle.mainBundle.resourcePath];
+    NSPipe *input = [NSPipe pipe], *output = [NSPipe pipe];
+    fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1);
+    task.standardInput = input;
+    task.standardOutput = output;
+    self.spellingReady = NO;
+    if (![task launchAndReturnError:nil]) return;
+    self.speller = task;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSData *data = [output.fileHandleForReading readDataOfLength:6];
+        BOOL ready = [data isEqual:[@"ready\n" dataUsingEncoding:NSUTF8StringEncoding]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self.speller == task) self.spellingReady = ready;
+        });
+    });
+}
 - (void)present:(NSString *)text {
     NSArray *segments = ruleSegments(text, storedGroups(NSUserDefaults.standardUserDefaults));
     if (!suggestionCount(segments)) { [self deliver:text to:self.target pid:self.pid]; return; }
+    NSTask *task = self.speller;
+    if (!self.spellingReady || !task.running) { [self reviewSegments:segments]; return; }
+    NSMutableData *request = [[NSJSONSerialization dataWithJSONObject:segments options:0 error:nil] mutableCopy];
+    if (!request || request.length > 32768) { [self reviewSegments:segments]; return; }
+    [request appendBytes:"\n" length:1];
+    self.worker = task;
+    NSUInteger generation = self.generation;
+    __block BOOL completed = NO;
+    void (^finish)(NSArray *) = ^(NSArray *choices) {
+        if (completed || self.worker != task || self.generation != generation) return;
+        completed = YES;
+        self.worker = nil;
+        if (!choices) {
+            if (task.running) [task terminate];
+            [self startSpeller];
+        }
+        if (choices.count == suggestionCount(segments))
+            [self deliver:chosenText(segments, choices) to:self.target pid:self.pid];
+        else [self reviewSegments:segments];
+        [self refresh];
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ finish(nil); });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSPipe *input = task.standardInput, *output = task.standardOutput;
+        NSMutableData *response = [NSMutableData data];
+        if ([input.fileHandleForWriting writeData:request error:nil]) {
+            while (response.length < 256) {
+                // The persistent engine does not close stdout between short JSON replies.
+                NSData *chunk = output.fileHandleForReading.availableData;
+                if (!chunk.length) break;
+                [response appendData:chunk];
+                if (((const char *)chunk.bytes)[chunk.length-1] == '\n') break;
+            }
+        }
+        id choices = response.length ? [NSJSONSerialization JSONObjectWithData:response options:0 error:nil] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ finish([choices isKindOfClass:NSArray.class] ? choices : nil); });
+    });
+}
+- (void)reviewSegments:(NSArray *)segments {
     self.reviewReturn = self.panel.visible ? self.section : nil;
     self.review = segments;
     [self showPage:@"review"];
@@ -335,7 +407,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:self.pid];
     pid_t pid = self.pid;
     [self endReview];
-    if (!app || app.terminated || app.active) { [self deliver:text to:target pid:pid]; return; }
+    if (!target || !app || app.terminated || app.active) { [self deliver:text to:target pid:pid]; return; }
     // The review window took focus: give it back, then insert into the field that was focused when recording began.
     NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
     __block id observer = nil;
@@ -369,17 +441,31 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     [self.history insertObject:text atIndex:0];
     if (self.history.count > 20) [self.history removeLastObject];
 }
+- (AXError)insertText:(NSString *)text into:(id)target pid:(pid_t)pid {
+    if (!target) return kAXErrorInvalidUIElement;
+    id now = nil;
+    AXError error = focusedInput(&now);
+    if (error != kAXErrorSuccess) return error;
+    AXUIElementRef field = (__bridge AXUIElementRef)now;
+    if (!CFEqual((__bridge CFTypeRef)target, field)) return kAXErrorInvalidUIElement;
+    pid_t owner = 0;
+    error = AXUIElementGetPid(field, &owner);
+    if (error != kAXErrorSuccess) return error;
+    if (owner != pid || owner != NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier)
+        return kAXErrorInvalidUIElement;
+    return AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute, (__bridge CFStringRef)text);
+}
 - (void)deliver:(NSString *)text to:(id)target pid:(pid_t)pid {
     [self remember:text];
-    id now = AXIsProcessTrusted() ? focused() : nil;
-    AXUIElementRef field = (__bridge AXUIElementRef)now;
-    pid_t owner = 0;
-    if (now && target && CFEqual((__bridge CFTypeRef)target, field) &&
-        AXUIElementGetPid(field, &owner) == kAXErrorSuccess && owner == pid &&
-        owner == NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier &&
-        ![attr(field,kAXSubroleAttribute) isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole] &&
-        AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute, (__bridge CFStringRef)text) == kAXErrorSuccess) return;
-    notice(@"入力先を確認できなかったため、メニューの「履歴からコピー」に残しました。");
+    AXError error = [self hasTextInputPermission] ? [self insertText:text into:target pid:pid] : kAXErrorAPIDisabled;
+    if (error == kAXErrorSuccess) return;
+    // Trust can change during recognition or the AX call, even after the first-run prompt.
+    if (error == kAXErrorAPIDisabled || ![self hasTextInputPermission]) {
+        [self requestTextInputPermission];
+        [self openTextInputSettings:nil];
+        return;
+    }
+    [self showUnavailableTargetNotice];
 }
 - (void)cleanFiles {
     if (self.dir) [NSFileManager.defaultManager removeItemAtURL:self.dir error:nil];
@@ -397,7 +483,12 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     restoreOutput(&_lease);
     self.holdStarted=NO; self.finishOnOpen=NO;
     self.recorder = nil;
-    if (self.worker.running) [self.worker terminate];
+    if (self.worker.running && self.worker != self.speller) [self.worker terminate];
+    if (self.worker && self.worker == self.speller) {
+        if (self.speller.running) [self.speller terminate];
+        self.speller = nil;
+        [self startSpeller];
+    }
     self.worker = nil;
     self.target = nil;
     [self cleanFiles];
@@ -405,7 +496,12 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
 }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
 #include "Settings.inc"
-- (void)applicationWillTerminate:(NSNotification *)note { [self cancel:nil]; if (self.hotkey) UnregisterEventHotKey(self.hotkey); }
+- (void)applicationWillTerminate:(NSNotification *)note {
+    if (self.worker == self.speller) self.worker = nil;
+    if (self.speller.running) [self.speller terminate];
+    [self cancel:nil];
+    if (self.hotkey) UnregisterEventHotKey(self.hotkey);
+}
 @end
 int main(void) {
     @autoreleasepool {

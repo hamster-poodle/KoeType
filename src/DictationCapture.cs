@@ -10,6 +10,7 @@ internal sealed class DictationCapture
 {
     private readonly object gate = new();
     private readonly IWaveIn microphone;
+    private readonly Func<bool>? accessBlocked;
     private readonly AudioBuffer buffer;
     private readonly OutputMuteLease? outputMute;
     private readonly CancellationTokenSource cancellation = new();
@@ -29,16 +30,22 @@ internal sealed class DictationCapture
     public string? OutputMuteProblem => outputMute?.Problem;
 
     /// <param name="outputMute">Other sounds muted for this recording; released when the microphone closes, before <see cref="RecordingEnded"/>.</param>
-    internal DictationCapture(IWaveIn microphone, Func<float[], CancellationToken, string> recognize, OutputMuteLease? outputMute = null)
+    internal DictationCapture(IWaveIn microphone, Func<float[], CancellationToken, string> recognize,
+        OutputMuteLease? outputMute = null, Func<bool>? accessBlocked = null)
     {
         this.microphone = microphone;
+        this.accessBlocked = accessBlocked;
         this.outputMute = outputMute;
         try
         {
             buffer = new AudioBuffer();
             microphone.DataAvailable += OnData;
             microphone.RecordingStopped += OnStopped;
-            microphone.StartRecording();
+            try { microphone.StartRecording(); }
+            catch (Exception ex) when (MicrophoneAccess.IsDeviceDenial(ex) || accessBlocked?.Invoke() == true)
+            {
+                throw new MicrophoneAccessDeniedException(ex);
+            }
         }
         catch
         {
@@ -58,6 +65,8 @@ internal sealed class DictationCapture
     private void OnStopped(object? sender, StoppedEventArgs e)
     {
         Exception? error = e.Exception;
+        if (MicrophoneAccess.IsDeviceDenial(error))
+            error = new MicrophoneAccessDeniedException(error);
         lock (gate)
         {
             if (closed) return;
@@ -72,6 +81,10 @@ internal sealed class DictationCapture
             microphone.DataAvailable -= OnData;
             microphone.RecordingStopped -= OnStopped;
             microphone.Dispose();
+            // Revoking access can also look like an unplug or a silent stream.
+            // Keep any decoded prefix in history rather than typing it as a complete sentence.
+            if (error is not MicrophoneAccessDeniedException && accessBlocked?.Invoke() == true)
+                error = new MicrophoneAccessDeniedException(error);
         }
         catch (Exception ex) { error ??= ex; }
         finally

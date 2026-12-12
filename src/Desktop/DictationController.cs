@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using KoeType.Spelling;
 
 namespace KoeType.Desktop
 {
@@ -40,6 +41,12 @@ namespace KoeType.Desktop
         private readonly RecordingIndicator indicator;
         private readonly ResultHistory history;
         internal CorrectionDictionary Dictionary { get; }
+        private readonly Task<SpellingModel?> spelling = Task.Run(() =>
+        {
+            try { return new SpellingModel(System.IO.Path.Combine(AppContext.BaseDirectory, "models")); }
+            catch (Exception ex) { DesktopLog.Error("表記モデルの読み込み", ex); return null; }
+        });
+        private Task<int[]?>? pendingChoice;
         private readonly Func<DesktopSettings> settings;
         private readonly System.Windows.Forms.Timer holdTimer;
         private readonly SynchronizationContext? ui = SynchronizationContext.Current;
@@ -69,6 +76,8 @@ namespace KoeType.Desktop
         }
 
         public event EventHandler? StateChanged;
+        public event Action? MicrophoneAccessDenied;
+        public event Action<DictationResult>? InputBlocked;
 
         public DictationPhase Phase { get; private set; }
 
@@ -178,6 +187,10 @@ namespace KoeType.Desktop
             Cancel();
             disposed = true;
             holdTimer.Dispose();
+            _ = Task.WhenAll(spelling, pendingChoice ?? Task.CompletedTask).ContinueWith(_ =>
+            {
+                if (spelling.IsCompletedSuccessfully) spelling.Result?.Dispose();
+            }, TaskScheduler.Default);
             hotkeys.SetCancelEnabled(false);
         }
 
@@ -234,7 +247,7 @@ namespace KoeType.Desktop
             catch (Exception ex)
             {
                 DesktopLog.Error("録音の開始", ex);
-                EndSession(DescribeError(ex, "録音を開始できませんでした。マイクの接続とプライバシー設定を確認してください。"));
+                EndSession(DescribeError(ex, "録音を開始できませんでした。マイクの接続を確認してください。"), ex);
                 return;
             }
 
@@ -364,13 +377,13 @@ namespace KoeType.Desktop
                     string partialText = TextInsertion.Normalize(partial.PartialText);
                     if (partialText.Length != 0)
                         history.Add(new DictationResult(partialText, ResultStatus.PartialRecognition, partial.Message, TranscribedBy()));
-                    EndSession(partial.Message);
+                    EndSession(partial.Message, partial);
                     return;
                 }
                 catch (Exception ex)
                 {
                     DesktopLog.Error("音声認識", ex);
-                    EndSession(DescribeError(ex, "音声入力を完了できませんでした。"));
+                    EndSession(DescribeError(ex, "音声入力を完了できませんでした。"), ex);
                     return;
                 }
 
@@ -385,10 +398,10 @@ namespace KoeType.Desktop
 
                 DictationResult result = history.Add(new DictationResult(text, model: TranscribedBy()));
                 SetPhase(DictationPhase.Inserting);
+                InsertOutcome outcome;
                 using (CancellationTokenSource cancellation = new CancellationTokenSource())
                 {
                     insertCancellation = cancellation;
-                    InsertOutcome outcome;
                     try
                     {
                         CandidateChoice choice = await ChooseSpellingAsync(text, state, cancellation.Token).ConfigureAwait(true);
@@ -428,6 +441,7 @@ namespace KoeType.Desktop
                 history.NotifyChanged();
                 // An unconfirmed result keeps its status in History; only its other problems are announced.
                 EndSession(result.Status == ResultStatus.Unconfirmed ? UiLanguage.WithoutUnconfirmedNote(result.Note) : result.Note);
+                if (outcome.OfferCopy && history.Latest == result) InputBlocked?.Invoke(result);
             }
             catch (Exception ex)
             {
@@ -437,7 +451,7 @@ namespace KoeType.Desktop
         }
 
         /// <summary>
-        /// Dictionary matches are never replaced on their own: the user picks each spelling before anything is typed.
+        /// Auto-commit only a complete, confident set of registered choices.
         /// Without a match, or without a target that could receive the text, the text goes on unchanged.
         /// </summary>
         private async Task<CandidateChoice> ChooseSpellingAsync(string text, MarkState state, CancellationToken cancellation)
@@ -446,6 +460,21 @@ namespace KoeType.Desktop
             if (matches.Count == 0 || state.Target.IsEmpty || state.Target.IsOwnProcess)
                 return new CandidateChoice(text, null);
 
+            if (spelling.IsCompletedSuccessfully && spelling.Result is { } model && pendingChoice?.IsCompleted != false)
+            {
+                var slots = matches.Select(m => new Slot(m.Start, m.Source, m.Candidates)).ToArray();
+                pendingChoice = Task.Run(() =>
+                {
+                    try { return model.Choose(text, slots); }
+                    catch (Exception ex) { DesktopLog.Error("表記の選択", ex); return null; }
+                });
+                await Task.WhenAny(pendingChoice, Task.Delay(250, cancellation)).ConfigureAwait(true);
+                if (disposed || cancellation.IsCancellationRequested)
+                    return new CandidateChoice(null, "取り消したため、入力していません。");
+                if (pendingChoice.IsCompletedSuccessfully && pendingChoice.Result is { } choices)
+                    return new CandidateChoice(CorrectionDictionary.Compose(text, matches, choices), null);
+            }
+
             (Rectangle bounds, float scale) = state.GetPlacement();
             // The picker takes the mark's place; a slow-result spinner must not appear behind it.
             if (ReferenceEquals(mark, state))
@@ -453,7 +482,7 @@ namespace KoeType.Desktop
             return await CandidatePicker.ChooseAsync(text, matches, bounds, scale, state.Target, cancellation).ConfigureAwait(true);
         }
 
-        private void EndSession(string? notice = null)
+        private void EndSession(string? notice = null, Exception? failure = null)
         {
             if (outputNotice != null)
             {
@@ -465,6 +494,9 @@ namespace KoeType.Desktop
             capture = null;
             HideMark();
             SetPhase(DictationPhase.Idle, notice);
+            // A late device error can be wrapped in a partial recognition. Finish
+            // saving the result and releasing the microphone before opening Settings.
+            if (MicrophoneAccess.WasDenied(failure)) MicrophoneAccessDenied?.Invoke();
         }
 
         private void SetPhase(DictationPhase phase, string? notice = null)

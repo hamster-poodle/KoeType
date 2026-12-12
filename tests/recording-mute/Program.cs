@@ -35,6 +35,10 @@ internal static class Program
         Run("capture: stop releases before RecordingEnded, once", CaptureStop);
         Run("capture: cancel releases before RecordingEnded, once", CaptureCancel);
         Run("capture: start failure releases and rethrows", CaptureStartFails);
+        Run("microphone denied on start: tagged, muted outputs restored", AccessDeniedOnStart);
+        Run("microphone revoked mid-recording: retain the partial result and cause", AccessRevoked);
+        Run("privacy switched off without a driver error: don't insert a truncated sentence", SilentRevocation);
+        Run("busy microphone, unplugged input and file errors don't open privacy settings", NotAccessDenied);
         Run("capture: microphone stops inside StartRecording", CaptureStopsDuringStart);
         Run("capture: microphone disconnected while recording", CaptureDisconnected);
         Run("capture: recognizer fails while still recording", CaptureRecognizerFails);
@@ -317,6 +321,75 @@ internal static class Program
         Check(capture.Completion.IsFaulted && speakers.Unmutes == 1, "device error surfaces, one unmute");
     }
 
+    private static void AccessDeniedOnStart()
+    {
+        var (_, speakers, lease) = Muted();
+        var error = new COMException("privacy", unchecked((int)0x80070005));
+        var mic = new FakeMicrophone { StartError = error };
+        try
+        {
+            _ = new DictationCapture(mic, (_, _) => "", lease);
+            throw new Exception("start should fail");
+        }
+        catch (MicrophoneAccessDeniedException ex)
+        {
+            Check(ex.InnerException == error && mic.Disposed && !speakers.Muted && speakers.Unmutes == 1, "release before permission recovery");
+        }
+    }
+
+    private static void AccessRevoked()
+    {
+        var (_, speakers, lease) = Muted();
+        var mic = new FakeMicrophone();
+        var capture = new DictationCapture(mic, (_, _) => "already captured", lease);
+        mic.Speak(TimeSpan.FromSeconds(1));
+        mic.Disconnect(new UnauthorizedAccessException());
+        Finish(capture);
+        var failure = capture.Completion.Exception?.InnerException;
+        Check(failure is PartialDictationException { PartialText: "already captured" } &&
+            MicrophoneAccess.WasDenied(failure), "partial text with tagged mic failure");
+        Check(!speakers.Muted && speakers.Unmutes == 1 && mic.Disposed, "mic and mute released");
+    }
+
+    private static void SilentRevocation()
+    {
+        var mic = new FakeMicrophone();
+        bool denied = false;
+        var capture = new DictationCapture(mic, (_, _) => "prefix", accessBlocked: () => denied);
+        mic.Speak(TimeSpan.FromSeconds(1));
+        denied = true;
+        capture.Stop();
+        Finish(capture);
+        Check(capture.Completion.Exception?.InnerException is PartialDictationException { PartialText: "prefix" } &&
+            MicrophoneAccess.WasDenied(capture.Completion.Exception), "incomplete speech kept for manual recovery");
+    }
+
+    private static void NotAccessDenied()
+    {
+        var busy = new COMException("in use", unchecked((int)0x8889000A));
+        var mic = new FakeMicrophone { StartError = busy };
+        try
+        {
+            _ = new DictationCapture(mic, (_, _) => "");
+            throw new Exception("busy microphone should fail");
+        }
+        catch (COMException ex) when (ex == busy) { }
+
+        mic = new FakeMicrophone();
+        var capture = new DictationCapture(mic, (_, _) => "");
+        mic.Disconnect(new COMException("disconnected", unchecked((int)0x88890004)));
+        Finish(capture);
+        Check(capture.Completion.IsFaulted && !MicrophoneAccess.WasDenied(capture.Completion.Exception), "device invalidated");
+
+        mic = new FakeMicrophone();
+        capture = new DictationCapture(mic, (_, _) => throw new UnauthorizedAccessException("model file"));
+        mic.Speak(TimeSpan.FromSeconds(1));
+        capture.Stop();
+        Finish(capture);
+        Check(capture.Completion.Exception?.InnerException is UnauthorizedAccessException &&
+            !MicrophoneAccess.WasDenied(capture.Completion.Exception), "model access");
+    }
+
     private static void CaptureDisconnected()
     {
         var (_, speakers, lease) = Muted();
@@ -579,6 +652,7 @@ internal static class Program
     {
         public WaveFormat WaveFormat { get; set; } = new WaveFormat(16000, 16, 1);
         public bool FailStart { get; set; }
+        public Exception? StartError { get; set; }
         public bool FailStop { get; set; }
         public bool StopDuringStart { get; set; }
         public bool Disposed { get; private set; }
@@ -587,6 +661,7 @@ internal static class Program
 
         public void StartRecording()
         {
+            if (StartError != null) throw StartError;
             if (FailStart) throw new InvalidOperationException("start");
             if (StopDuringStart) RecordingStopped?.Invoke(this, new StoppedEventArgs(new IOException("lost at start")));
         }
@@ -615,7 +690,7 @@ internal static class Program
             }
         }
 
-        public void Disconnect() => Task.Run(() => RecordingStopped?.Invoke(this, new StoppedEventArgs()));
+        public void Disconnect(Exception? cause = null) => Task.Run(() => RecordingStopped?.Invoke(this, new StoppedEventArgs(cause)));
 
         public void Dispose() => Disposed = true;
     }

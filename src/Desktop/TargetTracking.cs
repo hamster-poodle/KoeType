@@ -206,94 +206,116 @@ namespace KoeType.Desktop
         private static readonly string[] ShellClasses = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd" };
 
         private static int? ownIntegrity;
+        private const string UnverifiedField = "入力欄を再確認できなかったため、入力していません。";
 
-        /// <summary>Returns null when it is safe to type, otherwise a short Japanese reason.</summary>
-        public static string? Check(TargetSnapshot start, FocusedElementInfo? startFocus, TargetSnapshot now, FocusedElementInfo? nowFocus)
+        /// <summary>Only a verified target can receive text. A blocked process can still offer manual copy.</summary>
+        public static InsertOutcome? Check(TargetSnapshot start, FocusedElementInfo? startFocus, TargetSnapshot now, FocusedElementInfo? nowFocus)
         {
             if (start.IsEmpty)
             {
-                return "開始したときの入力先を確認できませんでした。";
+                return InsertOutcome.Failed("開始したときの入力先を確認できませんでした。");
             }
 
             if (start.IsOwnProcess)
             {
-                return "KoeType の画面が選ばれていたため、入力していません。";
+                return InsertOutcome.Failed("KoeType の画面が選ばれていたため、入力していません。");
             }
 
             if (!NativeMethods.IsWindow(start.Foreground))
             {
-                return "入力先のウィンドウが閉じられました。";
+                return InsertOutcome.Failed("入力先のウィンドウが閉じられました。");
             }
 
             if (now.Foreground != start.Foreground || now.ProcessId != start.ProcessId || now.ThreadId != start.ThreadId)
             {
-                return "話し始めたときと別のウィンドウが前面にあるため、入力していません。";
+                return InsertOutcome.Failed("話し始めたときと別のウィンドウが前面にあるため、入力していません。");
             }
 
             if (NativeMethods.IsIconic(start.Foreground) || !NativeMethods.IsWindowVisible(start.Foreground))
             {
-                return "入力先のウィンドウが最小化されています。";
+                return InsertOutcome.Failed("入力先のウィンドウが最小化されています。");
             }
 
             if (now.InMenu)
             {
-                return "メニューが開いているため、入力していません。";
+                return InsertOutcome.Failed("メニューが開いているため、入力していません。");
             }
 
             if (start.FocusWindow != IntPtr.Zero && now.FocusWindow != start.FocusWindow)
             {
-                return "入力欄の選択が変わったため、入力していません。";
+                return InsertOutcome.Failed("入力欄の選択が変わったため、入力していません。");
             }
 
             if (startFocus?.IsPassword == true || nowFocus?.IsPassword == true)
             {
-                return "パスワード欄には入力しません。";
+                return InsertOutcome.Failed("パスワード欄には入力しません。");
             }
 
-            // Multiple web fields can share a window handle. Only native edit controls
-            // have an independent HWND and their own password/read-only style checks.
-            if (!EditControlInsertion.IsStandardEdit(start.FocusWindow) &&
-                (startFocus?.RuntimeId is not { Length: > 0 } || nowFocus?.RuntimeId is not { Length: > 0 }))
-            {
-                return "入力欄を再確認できなかったため、入力していません。";
-            }
             if (startFocus?.RuntimeId is { Length: > 0 } && nowFocus?.RuntimeId is { Length: > 0 } && !startFocus.SameElementAs(nowFocus))
             {
-                return "入力欄の選択が変わったため、入力していません。";
+                return InsertOutcome.Failed("入力欄の選択が変わったため、入力していません。");
             }
 
             foreach (string shellClass in ShellClasses)
             {
                 if (string.Equals(start.ClassName, shellClass, StringComparison.Ordinal))
                 {
-                    return "デスクトップやタスクバーには入力できません。";
+                    return InsertOutcome.Failed("デスクトップやタスクバーには入力できません。");
                 }
             }
+
+            ownIntegrity ??= NativeMethods.GetProcessIntegrityLevel((uint)Environment.ProcessId);
+            int? appLevel = NativeMethods.GetProcessIntegrityLevel(start.ProcessId);
+            int? fieldLevel = appLevel;
+            if (now.FocusWindow != IntPtr.Zero)
+            {
+                NativeMethods.GetWindowThreadProcessId(now.FocusWindow, out uint fieldPid);
+                if (fieldPid != start.ProcessId)
+                    fieldLevel = fieldPid == 0 ? null : NativeMethods.GetProcessIntegrityLevel(fieldPid);
+            }
+            return CheckField(start.FocusWindow, startFocus, nowFocus, ownIntegrity, appLevel, fieldLevel);
+        }
+
+        internal static InsertOutcome? CheckField(IntPtr field, FocusedElementInfo? startFocus, FocusedElementInfo? nowFocus,
+            int? ownLevel, int? appLevel, int? fieldLevel)
+        {
+            // UI Automation itself can fail across a privilege boundary. A missing
+            // token is not evidence of elevation, but isn't safe to type into either.
+            if (appLevel > ownLevel || fieldLevel > ownLevel)
+            {
+                const int HighIntegrity = 0x3000;
+                return InsertOutcome.Blocked(appLevel >= HighIntegrity || fieldLevel >= HighIntegrity
+                    ? "管理者として実行中のアプリには入力できません。"
+                    : UnverifiedField);
+            }
+            if (ownLevel == null || appLevel == null || fieldLevel == null)
+                return InsertOutcome.Blocked(UnverifiedField);
+
+            // Multiple web fields can share a window handle. Only native edit controls
+            // have an independent HWND and their own password/read-only style checks.
+            if (!EditControlInsertion.IsStandardEdit(field) &&
+                (startFocus?.RuntimeId is not { Length: > 0 } || nowFocus?.RuntimeId is not { Length: > 0 }))
+                return InsertOutcome.Failed(UnverifiedField);
 
             FocusedElementInfo? focus = nowFocus ?? startFocus;
             if (focus != null)
             {
                 if (!focus.IsEnabled)
                 {
-                    return "選ばれている欄は入力できない状態です。";
+                    return InsertOutcome.Failed("選ばれている欄は入力できない状態です。");
                 }
 
                 if (IsTextControl(focus.ControlTypeId))
                 {
                     if (focus.ValueReadOnly == true)
                     {
-                        return "選ばれている欄は読み取り専用です。";
+                        return InsertOutcome.Failed("選ばれている欄は読み取り専用です。");
                     }
                 }
                 else if (focus.ValueReadOnly != false && Array.IndexOf(NonTextControlTypes, focus.ControlTypeId) >= 0)
                 {
-                    return "文字を入力できる欄が選ばれていません。";
+                    return InsertOutcome.Failed("文字を入力できる欄が選ばれていません。");
                 }
-            }
-
-            if (IsHigherIntegrity(start.ProcessId))
-            {
-                return "管理者として実行中のアプリには入力できません。";
             }
 
             return null;
@@ -302,15 +324,6 @@ namespace KoeType.Desktop
         private static bool IsTextControl(int controlTypeId)
         {
             return controlTypeId == ControlType.Edit.Id || controlTypeId == ControlType.Document.Id;
-        }
-
-        private static bool IsHigherIntegrity(uint processId)
-        {
-            ownIntegrity ??= NativeMethods.GetProcessIntegrityLevel((uint)Environment.ProcessId) ?? 0x2000;
-            int? target = NativeMethods.GetProcessIntegrityLevel(processId);
-
-            // Unreadable token: almost always an elevated process, where input would be silently dropped (UIPI).
-            return target == null || target.Value > ownIntegrity.Value;
         }
     }
 }

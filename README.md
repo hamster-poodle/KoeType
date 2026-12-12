@@ -3,13 +3,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.0-beta.1/KoeType-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a>
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.0-beta.1/KoeType-1.0.0-development-Apple-Silicon.zip"><img src="docs/readme/mac.svg" width="310" alt="Mac版をダウンロード（Apple Silicon・macOS 14以降・開発版・ZIP）"></a>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.2/KoeType-1.0.1-beta.2-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.2/KoeType-1.0.1-build9-development-Apple-Silicon.zip"><img src="docs/readme/mac.svg" width="310" alt="Mac版をダウンロード（Apple Silicon・macOS 14以降・開発版・ZIP）"></a>
 </p>
 
 <p align="center">
   <strong>カーソルの位置に、声で入力。</strong><br>
-  オフラインで14言語を自動判別。
+  オフラインで14言語を自動判別。登録した表記は文脈に合わせて選びます。
 </p>
 
 <p align="center">

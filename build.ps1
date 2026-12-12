@@ -1,6 +1,6 @@
 # Build the local Windows x64 application. Nothing is downloaded at app startup.
 [CmdletBinding()]
-param([switch]$AssetsOnly, [switch]$Package)
+param([switch]$AssetsOnly, [switch]$Package, [switch]$Versioned)
 $ErrorActionPreference = 'Stop'
 if ($Package -and $AssetsOnly) { throw 'Choose either -Package or -AssetsOnly.' }
 $app = Join-Path $PSScriptRoot 'app'
@@ -90,6 +90,20 @@ foreach ($asset in Import-Csv -LiteralPath (Join-Path $PSScriptRoot 'models.csv'
     Get-VerifiedFile $asset.url $target $asset.sha256
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'THIRD_PARTY.md') -Destination $licenses
+$spelling = @{
+    'mmbert.bpe' = '5d1c4cd3e6af9e25397c394db2d8349f7bd80fd3bc0b5d76faca1f375f7b0d99'
+    'mmbert.onnx' = '4b1a314180b1077de39b0823b5557a1ea0f284c8eaa5d762d53036ade17f08fe'
+}
+foreach ($name in $spelling.Keys) {
+    $file = Join-Path $models $name
+    $cache = Join-Path $PSScriptRoot "app/models/$name"
+    if ($Package -and (Test-Path $cache)) { Copy-Item $cache $file }
+    if (!(Test-Path $file)) {
+        & python (Join-Path $PSScriptRoot 'spelling/prepare.py') $app
+        if ($LASTEXITCODE) { throw 'mmBERT preparation failed.' }
+    }
+    if ((Get-FileHash $file).Hash -ne $spelling[$name]) { throw "Invalid spelling asset: $name" }
+}
 Get-VerifiedFile 'https://raw.githubusercontent.com/naudio/NAudio/c89fee940ee6f8d7374d18714a6b85d8b7a18ab0/license.txt' (Join-Path $licenses 'NAudio-MIT.txt') '303e01786b271eb464b3f43d18a375f2f17d37bc708a37c2fdf45b289fb5bfaa'
 
 if (!$AssetsOnly) {
@@ -100,9 +114,14 @@ if (!$AssetsOnly) {
     }
     & dotnet publish (Join-Path $PSScriptRoot 'src\KoeType.csproj') -c Release -o $app --nologo @options
     if ($LASTEXITCODE) { throw 'KoeType publish failed.' }
+    $assets = Get-Content -Raw (Join-Path $PSScriptRoot 'src\obj\project.assets.json') | ConvertFrom-Json
+    $ort = $assets.packageFolders.PSObject.Properties.Name | ForEach-Object { Join-Path $_ 'microsoft.ml.onnxruntime/1.31.0' } |
+        Where-Object { Test-Path (Join-Path $_ 'LICENSE') } | Select-Object -First 1
+    foreach ($notice in 'LICENSE','ThirdPartyNotices.txt') {
+        Copy-Item (Join-Path $ort $notice) (Join-Path $licenses "onnxruntime-$notice")
+    }
     if (!$Package) { Write-Output (Join-Path $app 'KoeType.exe'); return }
 
-    $assets = Get-Content -Raw (Join-Path $PSScriptRoot 'src\obj\project.assets.json') | ConvertFrom-Json
     foreach ($pack in 'netcore','windowsdesktop') {
         $folder = "microsoft.$pack.app.runtime.win-x64/$runtime"
         $path = $assets.packageFolders.PSObject.Properties.Name | ForEach-Object { Join-Path $_ $folder } |
@@ -126,13 +145,18 @@ if (!$AssetsOnly) {
     Move-Item -LiteralPath (Join-Path $licenses 'THIRD_PARTY.md') -Destination $app
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $app
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = Join-Path $PSScriptRoot 'KoeType-Windows-x64.zip'
+    $zipName = 'KoeType-Windows-x64.zip'
+    if ($Versioned) {
+        $version = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'src/KoeType.csproj'))).Project.PropertyGroup.Version
+        $zipName = "KoeType-$version-Windows-x64.zip"
+    }
+    $zip = Join-Path $PSScriptRoot $zipName
     $part = "$zip.$([guid]::NewGuid().ToString('N')).part"
     try {
         [IO.Compression.ZipFile]::CreateFromDirectory($app, $part, [IO.Compression.CompressionLevel]::Fastest, $true)
         $hash = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash.ToLowerInvariant()
         Move-Item -LiteralPath $part -Destination $zip -Force
-        [IO.File]::WriteAllText("$zip.sha256", "$hash  KoeType-Windows-x64.zip`n", [Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText("$zip.sha256", "$hash  $zipName`n", [Text.Encoding]::ASCII)
         Write-Output $zip
     } finally {
         if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part }

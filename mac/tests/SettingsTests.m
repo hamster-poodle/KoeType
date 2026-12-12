@@ -16,6 +16,58 @@
 }
 @end
 
+// Exercise real delivery without changing the Mac's permissions or typing into the active app.
+@interface DeliveryProbe : Controller
+@property BOOL trusted, revokeDuringInsert;
+@property AXError result;
+@property NSUInteger attempts, requests, settingsOpened, notices;
+@end
+@implementation DeliveryProbe
+- (BOOL)hasTextInputPermission { return self.trusted; }
+- (void)requestTextInputPermission { self.requests++; }
+- (void)openTextInputSettings:(id)sender { self.settingsOpened++; }
+- (void)showUnavailableTargetNotice { self.notices++; }
+- (AXError)insertText:(NSString *)text into:(id)target pid:(pid_t)pid {
+    if (!target) return [super insertText:text into:nil pid:pid];
+    self.attempts++;
+    if (self.revokeDuringInsert) self.trusted=NO;
+    return self.result;
+}
+@end
+
+static void checkDelivery(void) {
+    DeliveryProbe *d=[DeliveryProbe new];
+    d.history=[NSMutableArray array];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"InitialPermissionsOffered"];
+    [d present:@"権限が必要です。"];
+    NSCAssert(d.requests==1 && d.settingsOpened==1 && !d.notices && !d.attempts &&
+              [d.history isEqual:@[@"権限が必要です。"]],@"denied after setup: keep text and open settings");
+
+    d.review=ruleSegments(@"使用書",@[@[@"使用書",@"仕様書"]]);
+    [d commitReview:@[@1]];
+    NSCAssert(d.requests==2 && d.settingsOpened==2 && !d.notices && !d.attempts &&
+              d.history.count==2 && [d.history.firstObject isEqual:@"仕様書"],@"preserve reviewed text on denial");
+
+    d.trusted=YES;
+    [d present:@"入力先なし"];
+    d.target=[NSObject new];
+    d.result=kAXErrorAttributeUnsupported;
+    [d present:@"非対応"];
+    NSCAssert(d.notices==2 && d.requests==2 && d.settingsOpened==2 && d.attempts==1,@"target failures are not permission errors");
+    d.result=kAXErrorAPIDisabled;
+    [d present:@"入力時に無効"];
+    d.result=kAXErrorCannotComplete;
+    d.revokeDuringInsert=YES;
+    [d present:@"入力中に取り消し"];
+    NSCAssert(d.requests==4 && d.settingsOpened==4 && d.notices==2 && d.attempts==3,@"AX disabled or trust lost during insert");
+    d.revokeDuringInsert=NO;
+    d.trusted=YES;
+    d.result=kAXErrorSuccess;
+    [d present:@"次の録音"];
+    NSCAssert(d.attempts==4 && d.notices==2 && d.requests==4 && d.settingsOpened==4 &&
+              d.history.count==7 && [d.history.firstObject isEqual:@"次の録音"],@"grant: only insert the next result");
+}
+
 static void spin(BOOL (^until)(void), NSDate *deadline) {
     while (!until() && deadline.timeIntervalSinceNow>0)
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
@@ -36,6 +88,7 @@ int main(void) {
         p.delivered=[NSMutableArray array];
         NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
         [defaults registerDefaults:@{@"mode":@"tapOrHold",@"speech":@"auto",@"display":@"system",@"mute":@YES}];
+        checkDelivery();
         p.history=[NSMutableArray arrayWithObject:@"😀 使用書"];
         // Equal spelling groups: blanks, duplicates and single spellings drop; a shared spelling merges groups.
         NSArray *wave=@[@"吸収",@"給仕様",@"旧仕様"];
@@ -112,7 +165,26 @@ int main(void) {
         NSCAssert(p.review && [p.section isEqual:@"review"] && p.delivered.count==2,@"invalid choices rejected");
         [p.panel performClose:nil];
         NSCAssert(!p.review && p.delivered.count==2 && [p.history.firstObject isEqual:@"吸収"],@"close cancels into history");
-        puts("PASS: tap/hold, repeat suppression, WK renderer, settings bridge, Cohere speech list, history correction, "
+        if (getenv("KOETYPE_TEST_APP")) {
+            saveGroups(defaults, @[@[@"橋",@"箸",@"端"]]);
+            [p startSpeller];
+            spin(^{return p.spellingReady;},[NSDate dateWithTimeIntervalSinceNow:20]);
+            NSCAssert(p.spellingReady,@"packaged spelling engine did not start");
+            [p present:@"川の上の橋を渡り、店で橋を使ってそばを食べた。"];
+            spin(^{return (BOOL)(!p.worker);},[NSDate dateWithTimeIntervalSinceNow:2]);
+            NSCAssert(!p.review && [p.delivered.lastObject isEqual:@"川の上の橋を渡り、店で箸を使ってそばを食べた。"],@"contextual selection (review=%d, ready=%d, delivered=%lu)",p.review!=nil,p.spellingReady,(unsigned long)p.delivered.count);
+            [p present:@"その橋を見てください。"];
+            spin(^{return (BOOL)(p.review!=nil);},[NSDate dateWithTimeIntervalSinceNow:2]);
+            NSCAssert(p.review && p.delivered.count==3,@"short input must go to review");
+            [p cancel:nil];
+            [p present:@"川の上の橋を渡り、店で橋を使ってそばを食べた。"];
+            [p cancel:nil];
+            spin(^{return p.spellingReady;},[NSDate dateWithTimeIntervalSinceNow:20]);
+            NSCAssert(p.spellingReady && !p.review && p.delivered.count==3,@"cancellation leaked a late result");
+            [p.speller terminate];
+            puts("PASS: packaged mmBERT, contextual choice, manual fallback, cancellation and restart");
+        }
+        puts("PASS: input permission recovery, target failures, tap/hold, repeat suppression, WK renderer, settings bridge, Cohere speech list, history correction, "
              "equal spelling groups (merge, edit, legacy pairs both ways), no-match fast path, Space cycling per occurrence, "
              "invalid commits, close-to-history");
     }

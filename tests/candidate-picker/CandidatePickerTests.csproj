@@ -16,6 +16,7 @@
     <KoeTypeSrc Condition="'$(KoeTypeSrc)' == ''">$(MSBuildThisFileDirectory)..\..\src</KoeTypeSrc>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(KoeTypeSrc)\..\spelling\Spelling.csproj" />
     <PackageReference Include="NAudio.Wasapi" Version="2.3.0" />
   </ItemGroup>
   <ItemGroup>

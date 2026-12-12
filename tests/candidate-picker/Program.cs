@@ -331,6 +331,56 @@ internal static class CandidatePickerTests
     }
 
     /// <summary>
+    /// Use the real permission decision and notice without elevating either app, changing
+    /// system settings or writing the desktop clipboard.
+    /// </summary>
+    private static void AccessRecovery(TargetSnapshot start, string chosenText)
+    {
+        const int normal = 0x2000, high = 0x3000;
+        var field = new FocusedElementInfo
+        {
+            RuntimeId = new[] { 3, 1 }, IsEnabled = true, ControlTypeId = System.Windows.Automation.ControlType.Edit.Id
+        };
+        InsertOutcome? Check(int? app, int? child, FocusedElementInfo? info = null) =>
+            TargetGuard.CheckField(IntPtr.Zero, info, info, normal, app, child);
+        var blocked = Check(high, high);
+        Expect(blocked is { OfferCopy: true, Status: ResultStatus.NotInserted, Reason: "管理者として実行中のアプリには入力できません。" },
+            "an elevated window without UI Automation explains the privilege difference");
+        Expect(Check(normal, high, field) is { OfferCopy: true } child && child.Reason == blocked?.Reason,
+            "a separately hosted, elevated field is blocked too");
+        Expect(Check(null, null) is { OfferCopy: true } unknown && unknown.Reason != blocked?.Reason,
+            "an unreadable token refuses input without asserting elevation");
+        Expect(Check(normal, normal) is { OfferCopy: false } && Check(normal, normal, field) == null,
+            "normal access still requires a verified field");
+        field.ValueReadOnly = true;
+        Expect(Check(normal, normal, field) is { OfferCopy: false, Reason: "選ばれている欄は読み取り専用です。" },
+            "read-only is not a permission prompt");
+        if (blocked == null) return;
+
+        var history = new ResultHistory();
+        var result = history.Add(new DictationResult(chosenText, blocked.Status, blocked.Reason));
+        string? copied = null;
+        using var notice = new InputAccessNotice(result, s => { copied = s; return true; });
+        notice.Show();
+        Application.DoEvents();
+        var layout = notice.Controls.OfType<TableLayoutPanel>().Single();
+        var button = layout.Controls.OfType<Button>().Single();
+        var label = layout.Controls.OfType<Label>().Single();
+        Expect(label.Text == blocked.Reason && button.Text == "最後の結果をコピー" && copied == null &&
+            TargetSnapshot.Capture().FocusWindow == start.FocusWindow, "notice shows the reason without copying or stealing focus");
+        Expect(Screen.FromHandle(start.Foreground).WorkingArea.Contains(notice.Bounds) &&
+            notice.ClientRectangle.Contains(layout.Bounds) && layout.ClientRectangle.Contains(button.Bounds) &&
+            layout.ClientRectangle.Contains(label.Bounds), "the complete reason and copy action fit on the target screen");
+        button.PerformClick();
+        Expect(copied == chosenText && !notice.Visible && history.Latest?.Text == chosenText,
+            "one click copies the corrected result and keeps it in history");
+        UiLanguage.Apply("en");
+        Expect(result.DisplayNote == "Can't type into apps running as administrator." && InputAccessNotice.CopyLabel == "Copy last result",
+            "the permission reason and action follow the display language");
+        UiLanguage.Apply("ja");
+    }
+
+    /// <summary>
     /// Real keys into a separate test field with the group 吸収 / 給仕様 / 旧仕様 registered in the editor above: every
     /// member reaches each of the other two, and Enter alone keeps the recognised spelling.
     /// </summary>
@@ -364,13 +414,13 @@ internal static class CandidatePickerTests
             Task<FocusedElementInfo?> startFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(800));
             var original = new FocusedElementInfo { RuntimeId = new[] { 3, 1 }, IsEnabled = true };
             var other = new FocusedElementInfo { RuntimeId = new[] { 3, 2 }, IsEnabled = true };
-            Expect(TargetGuard.Check(start, original, start, other) != null, "different UI fields in the same window are refused");
+            Expect(TargetGuard.Check(start, original, start, other) is { OfferCopy: false }, "different UI fields in the same window are refused");
             original.IsPassword = true;
             other.RuntimeId = original.RuntimeId;
-            Expect(TargetGuard.Check(start, original, start, other) != null, "a password field at recording start is refused");
+            Expect(TargetGuard.Check(start, original, start, other) is { OfferCopy: false }, "a password field at recording start is refused");
             original.IsPassword = false;
             other.IsPassword = true;
-            Expect(TargetGuard.Check(start, original, start, other) != null, "a password field at insertion time is refused");
+            Expect(TargetGuard.Check(start, original, start, other) is { OfferCopy: false }, "a password field at insertion time is refused");
             var dictionary = new CorrectionDictionary(path);
             const string text = "吸収、吸収、給仕様、給仕様、旧仕様、旧仕様、吸収";
             IReadOnlyList<DictionaryMatch> matches = dictionary.FindMatches(text);
@@ -424,6 +474,8 @@ internal static class CandidatePickerTests
             Expect(choice.Text == expected, "each spelling reaches the other two: " + choice.Text);
             if (choice.Text == null) return;
 
+            AccessRecovery(start, choice.Text);
+            Expect(Read(output) == string.Empty, "offering a copy does not paste or retry");
             InsertOutcome outcome = await TextInsertion.RunAsync(choice.Text, start, startFocus, 0, cancellation.Token);
             // The test window mirrors its field every 50 ms; a read can meet the file mid-write.
             for (int i = 0; i < 40 && Read(output) != expected; i++) await Task.Delay(50);

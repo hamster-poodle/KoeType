@@ -1,11 +1,38 @@
 using KoeType;
 using System.Text;
+using System.Text.Json;
+using KoeType.Spelling;
 
 // AVAudioRecorder writes mono 16 kHz signed PCM. Walk RIFF chunks: Apple's
 // recorder can include padding/metadata between fmt and data.
 try
 {
     if (args.Length < 2) throw new ArgumentException("音声ファイルとモデルの場所が必要です。");
+    if (args[0] == "--spelling")
+    {
+        using var model = new SpellingModel(Path.Combine(args[1], "models"));
+        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        Console.WriteLine("ready");
+        while (Console.ReadLine() is string line)
+        {
+            try
+            {
+                using var input = JsonDocument.Parse(line);
+                var slots = new List<Slot>();
+                var text = new StringBuilder();
+                foreach (var segment in input.RootElement.EnumerateArray())
+                {
+                    string source = segment.GetProperty("text").GetString()!;
+                    if (segment.TryGetProperty("options", out var options))
+                        slots.Add(new(text.Length, source, options.Deserialize<string[]>()!));
+                    text.Append(source);
+                }
+                Console.WriteLine(JsonSerializer.Serialize(model.Choose(text.ToString(), slots) ?? []));
+            }
+            catch (Exception) { Console.WriteLine("[]"); }
+        }
+        return 0;
+    }
     using var stream = File.OpenRead(args[0]);
     using var reader = new BinaryReader(stream);
     string Tag() => Encoding.ASCII.GetString(reader.ReadBytes(4));

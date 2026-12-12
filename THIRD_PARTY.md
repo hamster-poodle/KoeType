@@ -10,7 +10,11 @@
 
 言語の自動判別も同じモデルの[自動モード](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/docs/models/cohere-v2.md)を使用します。
 
-## 利用と再配布
+## 表記の選択
+
+[mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small)（Copyright (c) 2026 JHU-CLSP、MIT）の [ONNX Community INT8版](https://huggingface.co/onnx-community/mmBERT-small-ONNX/tree/80c30b260b8c60d411beb0255f11bf52d214e483) を使用します。KoeTypeでは指定した位置と語彙だけを採点するよう出力層を変更し、トークナイザーをバイナリ化しました。取得元と検証値は `spelling/prepare.py` にあります。ライセンス全文は `licenses/mmBERT-MIT.txt`、[ONNX Runtime 1.31.0](https://github.com/microsoft/onnxruntime) のライセンス・第三者表示は `licenses/onnxruntime-*` にあります。
+
+## 音声認識モデルの利用と再配布
 
 モデルは [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) の下で商用利用・再配布が可能です。モデルを含む配布物にはライセンス全文、関係する帰属表示とNOTICEを保持し、ファイルを変更した場合には変更を明記してください。KoeTypeは変換版の重みをそのまま使用します。取得元とSHA-256はソースの `models.csv` に固定しています。
 

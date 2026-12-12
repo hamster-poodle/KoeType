@@ -1,5 +1,5 @@
 #!/bin/bash
-# Apple Silicon Mac: Xcode Command Line Tools and .NET 8 SDK or later.
+# Apple Silicon Mac: Xcode Command Line Tools and .NET 10 SDK.
 set -euo pipefail
 cd "$(dirname "$0")"
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
@@ -27,6 +27,7 @@ xcrun clang -arch arm64 -mmacosx-version-min=14.0 -fobjc-arc -fblocks -O2 main.m
   -framework AVFoundation -framework ApplicationServices -framework CoreAudio \
   -framework WebKit -framework ServiceManagement -o "$bin/KoeType"
 dotnet publish engine/Engine.csproj -c Release -r osx-arm64 --self-contained \
+  -p:RuntimeFrameworkVersion=10.0.16 \
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$tmp/engine"
 cp "$tmp/engine/Engine" "$bin/"
 mkdir -p "$res/models" "$res/ui"
@@ -34,10 +35,11 @@ python3 model-assets.py "$res"
 cp ../preview/mac/index.html "$res/ui/"
 python3 menu-locales.py "$res/menu.json"
 cp ../THIRD_PARTY.md "$res/licenses/"
+cp ../LICENSE "$res/licenses/KoeType-LICENSE.txt"
 runtime=$(python3 - <<'PY'
 import json
 from pathlib import Path
-deps = json.load(open("engine/bin/Release/net8.0/osx-arm64/Engine.deps.json"))
+deps = json.load(open("engine/bin/Release/net10.0/osx-arm64/Engine.deps.json"))
 pack = next(k.lower()[12:] for k in deps["libraries"] if k.startswith("runtimepack.Microsoft.NETCore.App.Runtime.osx-arm64/"))
 roots = json.load(open("engine/obj/project.assets.json"))["packageFolders"]
 print(next(Path(root)/pack for root in roots if (Path(root)/pack/"LICENSE.TXT").is_file()))
@@ -55,3 +57,4 @@ if [[ "$identity" != "-" ]]; then
 fi
 ditto -c -k --keepParent "$app" "$tmp/KoeType.zip"
 mv "$tmp/KoeType.zip" "$release"
+shasum -a 256 "$release" > "$release.sha256"

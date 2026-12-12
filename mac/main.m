@@ -235,7 +235,9 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
 - (void)toggle:(id)sender {
     if (self.worker || self.requesting || self.choosingKey || self.permissionSheet || self.review) return;
     if (self.recorder) { [self finish]; return; }
-    self.target = AXIsProcessTrusted() ? focused() : nil;
+    id target = AXIsProcessTrusted() ? focused() : nil;
+    self.target = target && [attr((__bridge AXUIElementRef)target,kAXSubroleAttribute)
+        isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole] ? nil : target;
     self.pid = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     NSUInteger generation = ++self.generation;
     self.finishOnOpen=NO;

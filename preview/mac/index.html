@@ -26,6 +26,7 @@ function matchLocale(tag){
  return locales[tag]?tag:({pt:'pt-BR',no:'nb'}[l.language]|| (locales[l.language]?l.language:null))}catch{return null}
 }
 const system=(navigator.languages||[navigator.language]).map(matchLocale).find(Boolean)||'en';
+const displayCodes=Object.keys(speech).map(code=>code==='zh'?(system==='zh-Hant'?'zh-Hant':'zh-Hans'):matchLocale(code));
 let state={...defaults},locale,strings;
 if(!bridge){
  state.history=system==='ja'?['木曜日の打ち合わせで、試作品を紹介します。','🎙️ 声タイプの使い方をチームに共有します。']:['I’ll bring the prototype to our Thursday meeting.','🎙️ Share the Voice Type notes with the team.'];
@@ -62,7 +63,8 @@ const sections={settings:'nav.settings',history:'nav.history',dictionary:'dictio
 const paths={settings:'M3 5h5m4 0h9M8 2v6M3 12h11m4 0h3m-7-3v6M3 19h4m4 0h10m-14-3v6',history:'M3 10a9 9 0 1 1 1 7M3 4v6h6m3-5v7l4 2',dictionary:'M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1zm0 0v15'};
 function render(){
  const focus=document.activeElement?.id,sectionFocus=document.activeElement?.dataset.section;
- locale=locales[state.display]?state.display:system;strings=locales[locale].strings;document.documentElement.lang=locale;document.documentElement.dir=['ar','he','fa'].includes(locale)?'rtl':'ltr';
+  if(!displayCodes.includes(state.display))state.display=state.display?.startsWith('zh-')?displayCodes.find(c=>c.startsWith('zh-')):'system';
+  locale=locales[state.display]?state.display:system;strings=locales[locale].strings;document.documentElement.lang=locale;document.documentElement.dir=['ar','he','fa'].includes(locale)?'rtl':'ltr';
  const nav=$('nav');nav.replaceChildren();nav.setAttribute('aria-label',t('nav.label'));$('aside').hidden=state.section==='review';
  for(const [id,key] of Object.entries(sections)){if(id==='review')continue;const b=btn(t(key),()=>send('section',{value:id}));b.dataset.section=id;
  b.insertAdjacentHTML('afterbegin',`<svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="${paths[id]}"/></svg>`);
@@ -84,7 +86,7 @@ function settings(){
  const field=(c,id,key,choices)=>row(c,key,select(id,choices,state[id],value=>send('set',{key:id,value})));
  field(c,'mode','mode.legend',['tapOrHold','toggle'].map(v=>[v,t('mode.'+v)]));
  const lang=card();field(lang,'speech','speech.label',[['auto',t('speech.auto')],...Object.entries(speech).sort((a,b)=>a[1].localeCompare(b[1],locale))]);
- field(lang,'display','lang.label',[['system',t('lang.system').replace('{name}',locales[system].name)],...Object.entries(locales).map(([id,l])=>[id,l.name])]);
+ field(lang,'display','lang.label',[['system',t('lang.system').replace('{name}',locales[system].name)],...displayCodes.map(id=>[id,locales[id].name])]);
  const options=card();for(const [id,label] of [['mute','mute.label'],['startup','startup.check']]){
  const input=el('input',undefined,'switch');input.type='checkbox';input.setAttribute('role','switch');input.id=id;input.checked=state[id];input.onchange=()=>send('set',{key:id,value:input.checked});row(options,label,input)}
 }

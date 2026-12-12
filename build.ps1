@@ -117,9 +117,7 @@ if (!$AssetsOnly) {
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $app
     Move-Item -LiteralPath (Join-Path $licenses 'THIRD_PARTY.md') -Destination $app
-    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'LICENSE')) {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $app
-    }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $app
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $PSScriptRoot 'KoeType-Windows-x64.zip'
     $part = "$zip.$([guid]::NewGuid().ToString('N')).part"

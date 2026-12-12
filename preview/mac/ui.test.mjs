@@ -14,7 +14,7 @@ try{
  const fit=async p=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('nav button,main select,main input')].every(e=>e.getBoundingClientRect().right<=innerWidth+.1)));
  assert.deepEqual(await p.locator('#speech option').evaluateAll(ns=>ns.map(n=>n.value).sort()),['ar','auto','de','el','en','es','fr','it','ja','ko','nl','pl','pt','vi','zh']);
  const codes=await p.locator('#display option').evaluateAll(ns=>ns.slice(1).map(n=>n.value));
- assert.equal(codes.length,32);
+ assert.deepEqual(codes.sort(),['ar','de','el','en','es','fr','it','ja','ko','nl','pl','pt-BR','vi','zh-Hans']);
  for(const code of codes){await p.selectOption('#display',code);await fit(p);assert.equal(await p.locator('html').getAttribute('lang'),code)}
  await p.selectOption('#display','en');await tap(p,'#chooseKey');await p.selectOption('#keyChoice','F9');await tap(p,'dialog .primary');
  assert.equal(await p.locator('#chooseKey').innerText(),'⌃⌥F9');
@@ -82,5 +82,5 @@ try{
  await p.evaluate(s=>{window.renderState({...s,section:'review'})},{review:segs});await fit(p);await p.locator('.sentence .occ').last().tap();await tap(p,'#commitReview');
  assert.equal(await p.locator('.sentence').first().textContent(),'明日までに給仕様を確認、給仕様も');
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log('PASS: 320px touch UI, 32 locales, 14 Cohere speech languages, offline edits and persistence, exact WK messages including UTF-16/CRLF, spelling groups add/merge/edit/remove, review cycling 3-member groups with Space/arrows/Enter/tap, no external requests');
+ console.log('PASS: 320px touch UI, 14 manual display and speech languages, offline edits and persistence, WK messages, spelling groups and review, no external requests');
 }finally{await browser.close()}

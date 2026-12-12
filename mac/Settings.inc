@@ -1,9 +1,17 @@
 // Included inside Controller. The exact same local UI runs in the preview and WKWebView.
+- (NSString *)displayLanguage {
+    NSString *value = [NSUserDefaults.standardUserDefaults stringForKey:@"display"];
+    if ([value isEqual:@"zh-Hans"] || [value isEqual:@"zh-Hant"])
+        return [NSBundle preferredLocalizationsFromArray:@[@"zh-Hans",@"zh-Hant"]].firstObject;
+    if ([value isEqual:@"pt-BR"] || ([speechLanguages() containsObject:value] &&
+        ![value isEqual:@"zh"] && ![value isEqual:@"pt"])) return value;
+    return @"system";
+}
 - (NSURL *)pageURL {
     return [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"ui/index.html"];
 }
 - (void)translateMenu {
-    NSString *choice=[NSUserDefaults.standardUserDefaults stringForKey:@"display"];
+    NSString *choice=[self displayLanguage];
     NSString *locale=[choice isEqual:@"system"] ? [NSBundle preferredLocalizationsFromArray:self.menuCatalog.allKeys?:@[@"ja"]].firstObject : choice;
     NSDictionary *l=self.menuCatalog[locale?:@"ja"];
     if (!l) return;
@@ -61,7 +69,7 @@
     SMAppServiceStatus status=SMAppService.mainAppService.status;
     NSString *speech=[speechLanguages() containsObject:[p stringForKey:@"speech"]] ? [p stringForKey:@"speech"] : @"auto";
     return @{@"section":self.section?:@"settings",@"keyLabel":self.keyLabel?:@"⌃⌥Space",
-             @"mode":[p stringForKey:@"mode"],@"speech":speech,@"display":[p stringForKey:@"display"],
+             @"mode":[p stringForKey:@"mode"],@"speech":speech,@"display":[self displayLanguage],
              @"mute":@([p boolForKey:@"mute"]),@"startup":@(status==SMAppServiceStatusEnabled),
              @"history":[self.history copy],@"groups":storedGroups(p),@"review":self.review?:NSNull.null};
 }

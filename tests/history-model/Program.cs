@@ -62,6 +62,29 @@ internal static class HistoryModelTests
 
             int gap = BodyLeft(cohere) - Part(cohere, "historyTime").Right;
             Expect(gap >= 0 && gap <= window.LogicalToDeviceUnits(16), $"no empty model column after time ({gap}px)");
+
+            void Command(Keys key)
+            {
+                var method = typeof(MainWindow).GetMethod("ProcessCmdKey",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+                Expect((bool)method.Invoke(window, new object[] { new Message(), key })!, $"handled {key}");
+                Application.DoEvents();
+            }
+            Command(Keys.Control | Keys.F);
+            var search = (TextBox)window.Controls.Find("historySearch", true).Single();
+            search.Text = "の結果";
+            Expect(search.Visible && cohere.Visible && whisper.Visible && !none.Visible, "filter Japanese history");
+            Expect(!window.Controls.Find("clearButton", true).Single().Visible, "no full clear during filtering");
+            Command(Keys.Down);
+            Command(Keys.Enter);
+            Expect(Part(whisper, "historyText").Focused, "Enter focuses the next matching result");
+            Command(Keys.Control | Keys.F);
+            search.Text = "kOe";
+            Expect(!window.Controls.Find("copyButton", true).Single().Visible, "no stale copy on zero matches");
+            history.Add(new DictationResult("KoeType"));
+            Expect(RowOf("KoeType").Visible && !cohere.Visible, "new results respect case-insensitive search");
+            Command(Keys.Escape);
+            Expect(!search.Visible && search.Text == "" && none.Visible && cohere.Visible && whisper.Visible, "Esc restores history");
         }
         finally
         {

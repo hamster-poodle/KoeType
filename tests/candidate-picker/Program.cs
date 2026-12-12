@@ -294,6 +294,24 @@ internal static class CandidatePickerTests
         Expect(choice.Text == "旧仕様とKoeType" && choice.Reason == null, "Space Space Enter and a click on the second row are returned");
         Expect(Probe(), "Space and Enter are released afterwards");
 
+        var repeated = new CandidatePicker(new CandidateSession("a b a", new[]
+        {
+            new DictionaryMatch(0, "a", new[] { "a", "b", "long" }),
+            new DictionaryMatch(2, "b", new[] { "b", "long", "a" }),
+            new DictionaryMatch(4, "a", new[] { "a", "long", "b" })
+        }), () => target, _ => false);
+        var batch = repeated.RunAsync(near, 1f, CancellationToken.None);
+        repeated.OnKey((int)Keys.Up);
+        repeated.OnKey((int)(Keys.Shift | Keys.Enter));
+        Expect(!batch.IsCompleted && repeated.Session.Preview() == ("", "long", " b long"),
+            "apply by original word and spelling, without committing");
+        repeated.OnKey((int)(Keys.Shift | Keys.Tab));
+        Expect(repeated.Session.Current == 2, "Shift+Tab wraps backwards");
+        repeated.OnKey((int)Keys.Down);
+        repeated.OnKey((int)Keys.Left);
+        repeated.OnKey((int)(Keys.Control | Keys.Enter));
+        Expect((await batch.WaitAsync(TimeSpan.FromSeconds(2))).Text == "long b b", "commit all from middle after individual override");
+
         var lost = new CandidatePicker(new CandidateSession("吸収", matches.Take(1).ToArray()), () => target, _ => false);
         Task<CandidateChoice> moved = lost.RunAsync(near, 1f, CancellationToken.None);
         target = false;
@@ -376,8 +394,9 @@ internal static class CandidatePickerTests
             }
 
             const int S = CandidatePicker.VK_SPACE, E = CandidatePicker.VK_RETURN;
-            bool sent = await Keys((int)System.Windows.Forms.Keys.Down, (int)System.Windows.Forms.Keys.Right,
-                (int)System.Windows.Forms.Keys.Up, (int)System.Windows.Forms.Keys.Left,
+            const int Shift = (int)System.Windows.Forms.Keys.Shift, Ctrl = (int)System.Windows.Forms.Keys.Control;
+            bool sent = await Keys((int)System.Windows.Forms.Keys.Down, Shift | E, (int)System.Windows.Forms.Keys.Right,
+                (int)System.Windows.Forms.Keys.Down, (int)System.Windows.Forms.Keys.Left,
                 (int)System.Windows.Forms.Keys.Tab, E, // first two choices survive revisiting
                 S, E,                         // 給仕様 → 旧仕様
                 S, S, E,                      // 給仕様 → 吸収
@@ -393,13 +412,14 @@ internal static class CandidatePickerTests
             Expect(!choosing.IsCompleted, "six of seven chosen: still waiting");
             Expect(Read(output) == string.Empty, "nothing reached the target before the last choice (no Space, no Enter)");
             Expect(TargetSnapshot.Capture().FocusWindow == start.FocusWindow, "the target kept its focus");
-            if (!await Keys(E))               // 吸収 kept with Enter alone
+            if (!await Keys((int)System.Windows.Forms.Keys.Up, Shift | (int)System.Windows.Forms.Keys.Tab, Ctrl | E))
             {
                 cancellation.Cancel();
                 Expect(false, "real keys were sent only to the test window");
                 return;
             }
             CandidateChoice choice = await choosing;
+            Expect(Read(output) == string.Empty, "target still empty after Shift+Tab and Ctrl+Enter");
             const string expected = "給仕様、旧仕様、旧仕様、吸収、吸収、給仕様、吸収";
             Expect(choice.Text == expected, "each spelling reaches the other two: " + choice.Text);
             if (choice.Text == null) return;
@@ -408,7 +428,7 @@ internal static class CandidatePickerTests
             // The test window mirrors its field every 50 ms; a read can meet the file mid-write.
             for (int i = 0; i < 40 && Read(output) != expected; i++) await Task.Delay(50);
             Expect(outcome.Status == ResultStatus.Inserted, "the chosen text is typed: " + outcome.Status + " " + outcome.Reason);
-            Expect(Read(output) == expected, "the test field holds exactly the chosen text: " + Read(output));
+            Expect(Read(output) == expected, "the test field holds exactly the chosen text");
         }
         finally
         {
@@ -452,12 +472,17 @@ internal static class CandidatePickerTests
 
     private static void Press(int vk)
     {
-        NativeMethods.INPUT Key(bool up) => new NativeMethods.INPUT
+        NativeMethods.INPUT Key(int code, bool up) => new NativeMethods.INPUT
         {
             type = NativeMethods.INPUT_KEYBOARD,
-            U = new NativeMethods.InputUnion { ki = new NativeMethods.KEYBDINPUT { wVk = (ushort)vk, dwFlags = up ? NativeMethods.KEYEVENTF_KEYUP : 0 } },
+            U = new NativeMethods.InputUnion { ki = new NativeMethods.KEYBDINPUT { wVk = (ushort)code, dwFlags = up ? NativeMethods.KEYEVENTF_KEYUP : 0 } },
         };
-        NativeMethods.SendInput(2, new[] { Key(false), Key(true) }, Marshal.SizeOf<NativeMethods.INPUT>());
+        int modifier = (vk & (int)Keys.Shift) != 0 ? (int)Keys.ShiftKey :
+            (vk & (int)Keys.Control) != 0 ? (int)Keys.ControlKey : 0;
+        int key = vk & (int)Keys.KeyCode;
+        var inputs = modifier == 0 ? new[] { Key(key, false), Key(key, true) } :
+            new[] { Key(modifier, false), Key(key, false), Key(key, true), Key(modifier, true) };
+        NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.INPUT>());
     }
 
     /// <summary>A plain single-line text box in its own process; its text is mirrored to a file.</summary>

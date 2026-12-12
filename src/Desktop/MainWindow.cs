@@ -107,6 +107,7 @@ namespace KoeType.Desktop
 
         // History
         private readonly Label historyTitle;
+        private readonly TextBox historySearch;
         private readonly CardPanel historyCard;
         private readonly DashedLabel historyEmpty;
         private readonly Panel historyList;
@@ -466,6 +467,17 @@ namespace KoeType.Desktop
             AddRow(historyColumn, historyTitle);
             historyCard = Card("historyCard");
             historyCard.Padding = new Padding(20, 20, 20, 20);
+            historySearch = new TextBox
+            {
+                Name = "historySearch", Font = bodyFont, Visible = false,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 10),
+            };
+            historySearch.TextChanged += (_, _) =>
+            {
+                historySearch.Modified = false;
+                FilterHistory(selectFirst: true);
+            };
+            AddRow(historyCard, historySearch);
             historyEmpty = new DashedLabel { Name = "historyEmpty", Anchor = AnchorStyles.Left | AnchorStyles.Right, Font = bodyFont, ForeColor = Palette.InkFaint, Margin = new Padding(0) };
             AddRow(historyCard, historyEmpty);
             historyList = new HistoryScroller
@@ -632,6 +644,20 @@ namespace KoeType.Desktop
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (!Capturing && keyData == (Keys.Control | Keys.F) && correctingResult == null && !editingGroup)
+            {
+                if (page != Page.History) ShowPage(Page.History, null);
+                historySearch.Visible = true;
+                historySearch.Focus();
+                historySearch.SelectAll();
+                return true;
+            }
+            if (historySearch.Focused && keyData is Keys.Down or Keys.Up or Keys.Enter)
+            {
+                if (keyData == Keys.Enter) selectedRow?.Focus();
+                else MoveSearchResult(keyData == Keys.Down ? 1 : -1);
+                return true;
+            }
             if (!Capturing && (keyData == (Keys.Control | Keys.Tab) || keyData == (Keys.Control | Keys.Shift | Keys.Tab) ||
                 keyData == (Keys.Control | Keys.Next) || keyData == (Keys.Control | Keys.Prior)))
             {
@@ -645,6 +671,15 @@ namespace KoeType.Desktop
             if (keyData == Keys.Escape && !Capturing && !(ActiveControl is ComboBox { DroppedDown: true }))
             {
                 if (CloseOpenEditing()) return true;
+                if (historySearch.Visible && correctingResult == null && !editingGroup)
+                {
+                    historySearch.Clear();
+                    historySearch.ClearUndo();
+                    historySearch.Visible = false;
+                    if (selectedRow != null) selectedRow.Focus();
+                    else navHistory.Focus();
+                    return true;
+                }
                 Hide();
                 return true;
             }
@@ -1121,6 +1156,8 @@ namespace KoeType.Desktop
                 step3.Text = text.Step3;
 
                 historyTitle.Text = text.HistoryTitle;
+                historySearch.AccessibleName = text.HistoryTitle + " (Ctrl+F)";
+                historySearch.PlaceholderText = "⌕  " + text.HistoryTitle + "   Ctrl+F";
                 historyEmpty.Text = text.HistoryEmpty;
                 historyList.AccessibleName = text.RecentResults;
                 copyButton.Text = text.Copy;
@@ -1909,12 +1946,46 @@ namespace KoeType.Desktop
             }
             finally { historyRows.ResumeLayout(true); }
 
-            bool any = history.Items.Count != 0;
-            historyEmpty.Visible = !any;
-            historyList.Visible = resultButtons.Visible = any;
+            FilterHistory(selectLatest && !keepSelection);
+        }
+
+        private IEnumerable<HistoryEntry> MatchingRows()
+        {
+            string query = historySearch.Text.Trim();
+            return historyRows.Controls.Cast<HistoryEntry>()
+                .Where(row => row.Body.Text.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(row => row.TabIndex);
+        }
+
+        private void FilterHistory(bool selectFirst)
+        {
+            bool filtering = !string.IsNullOrWhiteSpace(historySearch.Text);
+            var matches = MatchingRows().ToList();
+            historyRows.SuspendLayout();
+            try
+            {
+                foreach (HistoryEntry row in historyRows.Controls) row.Visible = matches.Contains(row);
+            }
+            finally { historyRows.ResumeLayout(true); }
+            historyTitle.Text = filtering ? $"{text.HistoryTitle}   {matches.Count}/{history.Items.Count}" : text.HistoryTitle;
+            historyEmpty.Visible = history.Items.Count == 0;
+            historyList.Visible = resultButtons.Visible = matches.Count > 0;
+            clearButton.Visible = !filtering;
             FitHistoryList();
-            if (any && (selectedRow == null || (selectLatest && !keepSelection)))
-                SelectHistoryRow(((HistoryEntry)historyRows.GetControlFromPosition(0, 0)!).Body);
+            if (selectFirst || !matches.Any(row => row.Body == selectedRow))
+                SelectHistoryRow(matches.FirstOrDefault()?.Body);
+            if (filtering && selectedRow?.Parent is HistoryEntry selected)
+                historyList.ScrollControlIntoView(selected);
+        }
+
+        private void MoveSearchResult(int step)
+        {
+            var matches = MatchingRows().ToList();
+            if (matches.Count == 0) return;
+            int index = matches.FindIndex(row => row.Body == selectedRow);
+            var next = matches[(index + step + matches.Count) % matches.Count];
+            SelectHistoryRow(next.Body);
+            historyList.ScrollControlIntoView(next);
         }
 
         /// <summary>The list is as tall as its results, up to a limit, so the actions sit right under the last one.</summary>

@@ -328,7 +328,11 @@ namespace KoeType.Desktop
             remember.Enabled = valid && controller.Dictionary.Available;
         }
 
-        private void ShowCorrection(bool shown) => correction.Visible = shown;
+        private void ShowCorrection(bool shown)
+        {
+            correction.Visible = shown;
+            historySearch.Enabled = !shown;
+        }
 
         /// <summary>Esc inside an open correction or group editor closes it unchanged; elsewhere it closes the window.</summary>
         private bool CloseOpenEditing()

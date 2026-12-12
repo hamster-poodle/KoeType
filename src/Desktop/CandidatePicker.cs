@@ -52,6 +52,27 @@ namespace KoeType.Desktop
             if (!Done) Current = (Current + step + Matches.Count) % Matches.Count;
         }
 
+        /// <summary>Only identical source spellings in this recording, not every member of the dictionary group.</summary>
+        public void ApplyToSameWord()
+        {
+            if (Done) return;
+            string source = Matches[Current].Source;
+            string spelling = Candidate(Highlight);
+            for (int i = 0; i < Matches.Count; i++)
+            {
+                if (Matches[i].Source != source) continue;
+                var options = Matches[i].Candidates;
+                for (int j = 0; j < options.Count; j++)
+                {
+                    if (options[j] != spelling) continue;
+                    chosen[i] = j;
+                    break;
+                }
+            }
+        }
+
+        public void ConfirmAll() => Current = Matches.Count;
+
         /// <summary>Enter: keeps the highlighted candidate and moves to the next match. True when every match is chosen.</summary>
         public bool Confirm()
         {
@@ -98,9 +119,10 @@ namespace KoeType.Desktop
         private const int MA_NOACTIVATE = 3;
         internal const int VK_SPACE = 0x20;
         internal const int VK_RETURN = 0x0D;
-        private static readonly int[] PickerKeys =
+        private static readonly Keys[] PickerKeys =
         {
-            VK_SPACE, VK_RETURN, (int)Keys.Tab, (int)Keys.Up, (int)Keys.Down, (int)Keys.Left, (int)Keys.Right
+            Keys.Space, Keys.Enter, Keys.Tab, Keys.Up, Keys.Down, Keys.Left, Keys.Right,
+            Keys.Shift | Keys.Tab, Keys.Shift | Keys.Enter, Keys.Control | Keys.Enter
         };
         private const float Pad = 10f, RowHeight = 28f, MinWidth = 220f, MaxPreviewChars = 18;
 
@@ -213,7 +235,13 @@ namespace KoeType.Desktop
                 case Keys.Up: session.Next(-1); break;
                 case Keys.Tab:
                 case Keys.Right: session.Move(1); break;
+                case Keys.Shift | Keys.Tab:
                 case Keys.Left: session.Move(-1); break;
+                case Keys.Shift | Keys.Enter: session.ApplyToSameWord(); break;
+                case Keys.Control | Keys.Enter:
+                    session.ConfirmAll();
+                    _ = CompleteAsync();
+                    return;
                 case Keys.Enter:
                     if (session.Confirm()) { _ = CompleteAsync(); return; }
                     break;
@@ -244,7 +272,7 @@ namespace KoeType.Desktop
             finishing = true;
             Hide();
             long started = Environment.TickCount64;
-            while (Array.Exists(PickerKeys, key => keyDown(key)))
+            while (Array.Exists(PickerKeys, key => keyDown((int)(key & Keys.KeyCode))))
             {
                 if (completion.Task.IsCompleted) return;
                 if (Environment.TickCount64 - started > 8000)
@@ -453,9 +481,14 @@ namespace KoeType.Desktop
             {
                 this.owner = owner;
                 CreateHandle(new CreateParams { Caption = "KoeType.Candidates", Parent = NativeMethods.HWND_MESSAGE });
-                while (registered < PickerKeys.Length && NativeMethods.RegisterHotKey(
-                    Handle, FirstId + registered, NativeMethods.MOD_NOREPEAT, (uint)PickerKeys[registered]))
+                foreach (Keys chord in PickerKeys)
+                {
+                    uint modifiers = NativeMethods.MOD_NOREPEAT;
+                    if ((chord & Keys.Shift) != 0) modifiers |= NativeMethods.MOD_SHIFT;
+                    if ((chord & Keys.Control) != 0) modifiers |= NativeMethods.MOD_CONTROL;
+                    if (!NativeMethods.RegisterHotKey(Handle, FirstId + registered, modifiers, (uint)(chord & Keys.KeyCode))) break;
                     registered++;
+                }
             }
 
             public bool Taken => registered == PickerKeys.Length;
@@ -465,7 +498,7 @@ namespace KoeType.Desktop
                 if (m.Msg == NativeMethods.WM_HOTKEY)
                 {
                     int index = m.WParam.ToInt32() - FirstId;
-                    if ((uint)index < registered) owner.OnKey(PickerKeys[index]);
+                    if ((uint)index < registered) owner.OnKey((int)PickerKeys[index]);
                     return;
                 }
                 base.WndProc(ref m);

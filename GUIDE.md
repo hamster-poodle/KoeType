@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.4-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.5-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
@@ -71,7 +71,9 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 ### 履歴から誤変換を直す
 
-「要注意語」には、間違えやすい表記を1組として登録します。たとえば **橋・箸・端** を登録して「川の上のはしを渡り、店ではしを使ってそばを食べた」と話すと、同じ「はし」でも場所ごとに「橋」と「箸」を使い分けます。登録順に優先度はありません。登録語を含まない文章はそのまま入力します。
+「要注意語」には、間違えやすい表記を1組として登録します。たとえば **橋・箸・端** を登録して「川の上のはしを渡り、店ではしを使ってそばを食べた」と話すと、同じ「はし」でも場所ごとに「橋」と「箸」を使い分けます。登録順に優先度はありません。
+
+長い日本語の文がひらがなだけで認識された場合は、端末内の辞書で単語の区切りを探し、漢字かな交じりの文に戻します。短い挨拶はそのまま入力します。
 
 Windows・Macとも、端末内のAI（mmBERT-small）が文脈に合わせて表記を選びます。判断が僅差の語だけ、下線の下に候補が一列で並びます。第一候補なら **Enter**、変更するなら **← →** で選んで **Enter** を押します。候補を直接クリックしても決まります。
 
@@ -135,6 +137,7 @@ Windows x64、[.NET 10 SDK（x64）](https://dotnet.microsoft.com/download/dotne
 | --- | --- |
 | 音声認識モデル | [Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)（Cohere / Cohere Labs、Apache-2.0）。[handy-computer の Q8_0 GGUF 変換版](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf)を使用 |
 | 表記の選択 | [mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small)（JHU-CLSP、MIT）のINT8版 |
+| ひらがなからの復元 | [Mozcのオープンソース辞書](https://github.com/google/mozc/tree/2b9916deb8204f121a91e6ddad7bf88f0567d706/src/data/dictionary_oss)を加工して使用 |
 | ローカル推論 | [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/releases/tag/v0.6.0)・[ONNX Runtime](https://github.com/microsoft/onnxruntime) |
 | マイク入力 | [NAudio](https://github.com/naudio/NAudio)（Mark Heath ほか、MIT）、Windows WASAPI 共有モード |
 

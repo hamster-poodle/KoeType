@@ -232,7 +232,18 @@ internal static class DirectInputTests
             return decision.Failure == null ? decision.Text : throw new Exception(decision.Failure.Reason);
         }
         Expect(await Decide("使用書") == "使用書", "recognition passes through during startup");
+        const string kana = "このさきのはしのぶぶんにははしがかかってそのさきにはしやさんがうってます。";
+        Expect(await Decide(kana) == kana, "unavailable model preserves kana recognition");
         loading.SetResult(new SpellingModel(models));
+        Expect(dictionary.TrySaveGroup(0, ["橋", "端", "箸"]) &&
+            await Decide(kana) == "この先の端の部分には橋がかかってその先に箸屋さんが売ってます。",
+            "restore kana before matching, including first-use loading within the inference budget");
+        Expect(dictionary.TrySaveGroup(0, ["橋", "箸", "はし"]) &&
+            await Decide("わたしはしごとをしています。") == "私は仕事をしています。",
+            "the reading must not span a word and its particle");
+        Expect(dictionary.TrySaveGroup(0, ["橋", "箸"]) &&
+            await Decide("あしたのかいぎのしりょうをじゅんびしてください。") == "明日の会議の資料を準備してください。",
+            "restore kana even without a registered spelling in the sentence");
         Expect(await Decide("使用書") == "仕様書", "short text needs no confirmation");
         Expect(await Decide("会議です。") == "会議です。", "no match");
         string large = "使用書" + new string('あ', 2100);

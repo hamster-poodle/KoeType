@@ -227,6 +227,12 @@ int main(void) {
 
         [p.panel performClose:nil];
         checkStrip(p);
+        NSString *kana=@"このさきのはしのぶぶんにははしがかかってそのさきにはしやさんがうってます。";
+        checkDirect(p,kana,kana);
+        for (id invalid in @[@[],@{@"text":@"別の文。",@"ranks":@[@[@0]]},
+                             @{@"text":@"漢字\n追加。",@"ranks":@[]},@{@"text":@"漢字",@"ranks":@[]},
+                             @{@"text":@"not kana。",@"ranks":@[]},@{@"text":@"漢字。",@"ranks":@YES}])
+            NSCAssert(!kanaPlan(kana,@[],invalid),@"invalid kana response");
         checkDirect(p,@"明日までに給仕様を確認、吸収も",@"明日までに給仕様を確認、吸収も");
         p.speller=stub(@"/bin/cat",@[]);
         p.spellingReady=YES;
@@ -243,6 +249,13 @@ int main(void) {
             saveGroups(defaults, @[@[@"橋",@"箸",@"端"]]);
             spin(^{return p.spellingReady;},[NSDate dateWithTimeIntervalSinceNow:20]);
             NSCAssert(p.spellingReady,@"packaged spelling engine did not start");
+            checkDirect(p,kana,@"この先の端の部分には橋がかかってその先に箸屋さんが売ってます。");
+            saveGroups(defaults, @[@[@"はし",@"橋",@"箸"]]);
+            checkDirect(p,@"わたしはしごとをしています。",@"私は仕事をしています。");
+            saveGroups(defaults, @[@[@"橋",@"箸",@"端"]]);
+            checkDirect(p,@"あしたのかいぎのしりょうをじゅんびしてください。",@"明日の会議の資料を準備してください。");
+            checkDirect(p,@"おはようございます。",@"おはようございます。");
+            puts("PASS: kana-only utterance, three homophones, unmatched words, short greeting");
             checkDirect(p,@"会議は午後からです。",@"会議は午後からです。");
             checkDirect(p,@"川の上の橋を渡り、店で橋を使ってそばを食べた。",@"川の上の橋を渡り、店で箸を使ってそばを食べた。");
             checkDirect(p,@"その橋を見てください。",@"その橋を見てください。");

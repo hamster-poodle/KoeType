@@ -18,6 +18,15 @@ try
             try
             {
                 using var input = JsonDocument.Parse(line);
+                if (input.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    string raw = input.RootElement.GetProperty("kana").GetString()!;
+                    var groups = input.RootElement.GetProperty("groups").Deserialize<string[][]>()!;
+                    var plan = model.RestoreKana(raw, new SpellingIndex(groups));
+                    Console.WriteLine(plan == null ? "[]" :
+                        JsonSerializer.Serialize(new { text = plan.Text, ranks = plan.Ranks }));
+                    continue;
+                }
                 var slots = new List<Slot>();
                 var text = new StringBuilder();
                 foreach (var segment in input.RootElement.EnumerateArray())

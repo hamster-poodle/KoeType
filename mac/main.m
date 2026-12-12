@@ -356,15 +356,18 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
         if (task && !task.running) [self startSpeller];
         return;
     }
-    NSArray *segments = ruleSegments(text, storedGroups(NSUserDefaults.standardUserDefaults));
-    NSMutableData *request = suggestionCount(segments) ?
-        [[NSJSONSerialization dataWithJSONObject:segments options:0 error:nil] mutableCopy] : nil;
+    NSArray *groups = storedGroups(NSUserDefaults.standardUserDefaults);
+    BOOL kana = kanaUtterance(text);
+    NSArray *segments = kana ? nil : ruleSegments(text,groups);
+    id query = kana ? @{@"kana":text,@"groups":groups} : suggestionCount(segments) ? segments : nil;
+    NSMutableData *request = query ?
+        [[NSJSONSerialization dataWithJSONObject:query options:0 error:nil] mutableCopy] : nil;
     if (!request || request.length > 32768) { [self deliver:text to:self.target pid:self.pid]; return; }
     [request appendBytes:"\n" length:1];
     self.worker = task;
     NSUInteger generation = self.generation;
     __block BOOL completed = NO;
-    void (^finish)(NSArray *) = ^(NSArray *choices) {
+    void (^finish)(id) = ^(id choices) {
         if (completed || self.worker != task || self.generation != generation) return;
         completed = YES;
         self.worker = nil;
@@ -372,7 +375,8 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
             if (task.running) [task terminate];
             [self startSpeller];
         }
-        [self applyPlan:rankedSegments(segments,choices) original:text];
+        NSArray *plan = kana ? kanaPlan(text,groups,choices) : rankedSegments(segments,choices);
+        [self applyPlan:plan original:text];
         [self refresh];
     };
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ finish(nil); });
@@ -380,8 +384,8 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
         NSPipe *input = task.standardInput, *output = task.standardOutput;
         NSMutableData *response = [NSMutableData data];
         if ([input.fileHandleForWriting writeData:request error:nil]) {
-            // At most 128 rows, each with up to 32 two-digit indices.
-            while (response.length < 16384) {
+            // Up to 128 ranked groups plus an optional restored Japanese sentence.
+            while (response.length < 24576) {
                 // The persistent engine does not close stdout between short JSON replies.
                 NSData *chunk = output.fileHandleForReading.availableData;
                 if (!chunk.length) break;
@@ -389,9 +393,10 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
                 if (((const char *)chunk.bytes)[chunk.length-1] == '\n') break;
             }
         }
-        BOOL complete=response.length && response.length<=16384 && ((const char *)response.bytes)[response.length-1]=='\n';
+        BOOL complete=response.length && response.length<=24576 && ((const char *)response.bytes)[response.length-1]=='\n';
         id choices = complete ? [NSJSONSerialization JSONObjectWithData:response options:0 error:nil] : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{ finish([choices isKindOfClass:NSArray.class] ? choices : nil); });
+        BOOL valid=[choices isKindOfClass:NSArray.class] || (kana && [choices isKindOfClass:NSDictionary.class]);
+        dispatch_async(dispatch_get_main_queue(), ^{ finish(valid ? choices : nil); });
     });
 }
 - (AXError)selectionTarget:(NSRect *)anchor {

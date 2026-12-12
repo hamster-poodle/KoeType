@@ -104,6 +104,20 @@ foreach ($name in $spelling.Keys) {
     }
     if ((Get-FileHash $file).Hash -ne $spelling[$name]) { throw "Invalid spelling asset: $name" }
 }
+$kana = @{
+    'models/kana.bin' = 'ca71d7f1b35fda3da106f002a340891db4a201b5c71e41a5bd62bfd0c29bedad'
+    'licenses/Mozc-LICENSE.txt' = '44cdd923b91ea9199293abecc2762c70c87dbf1e581c027a94c416368d1a648c'
+}
+foreach ($name in $kana.Keys) {
+    $file = Join-Path $app $name
+    $cache = Join-Path $PSScriptRoot "app/$name"
+    if ($Package -and !(Test-Path $file) -and (Test-Path $cache)) { Copy-Item $cache $file }
+    if (!(Test-Path $file)) {
+        & python (Join-Path $PSScriptRoot 'spelling/prepare_kana.py') $app
+        if ($LASTEXITCODE) { throw 'Kana dictionary preparation failed.' }
+    }
+    if ((Get-FileHash $file).Hash -ne $kana[$name]) { throw "Invalid kana asset: $name" }
+}
 Get-VerifiedFile 'https://raw.githubusercontent.com/naudio/NAudio/c89fee940ee6f8d7374d18714a6b85d8b7a18ab0/license.txt' (Join-Path $licenses 'NAudio-MIT.txt') '303e01786b271eb464b3f43d18a375f2f17d37bc708a37c2fdf45b289fb5bfaa'
 
 if (!$AssetsOnly) {

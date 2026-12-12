@@ -66,7 +66,7 @@ static NSUInteger suggestionCount(NSArray<NSDictionary *> *segments) {
     return n;
 }
 // Each row is either a final index or a permutation of one registered group. Validate
-// the entire reply before exposing any choices. The engine never supplies display text.
+// the entire reply before exposing choices, drawn only from the saved groups.
 static NSArray<NSDictionary *> *rankedSegments(NSArray<NSDictionary *> *segments, NSArray *choices) {
     if (!choices.count || choices.count!=suggestionCount(segments)) return nil;
     NSMutableArray *out = [NSMutableArray array];
@@ -88,4 +88,50 @@ static NSArray<NSDictionary *> *rankedSegments(NSArray<NSDictionary *> *segments
         [out addObject:ranked.count==1 ? @{@"text":ranked[0]} : @{@"text":ranked[0],@"options":ranked}];
     }
     return out;
+}
+
+static BOOL kanaLetter(unichar c) { return (c>=0x3041 && c<=0x3096) || c==0x30fc; }
+
+// Keep short greetings and already mixed Japanese on the fast path.
+static BOOL kanaUtterance(NSString *text) {
+    if (text.length<12 || text.length>512) return NO;
+    NSUInteger count=0;
+    NSCharacterSet *punctuation=[NSCharacterSet characterSetWithCharactersInString:@"。、！？…「」『』（）.,!?"];
+    for (NSUInteger i=0;i<text.length;i++) {
+        unichar c=[text characterAtIndex:i];
+        if (kanaLetter(c)) count++;
+        else if (![punctuation characterIsMember:c] && ![NSCharacterSet.whitespaceAndNewlineCharacterSet characterIsMember:c]) return NO;
+    }
+    return count>=12;
+}
+
+// A recovered reading may change only kana runs. Re-match locally so even a
+// malformed reply can never supply the words shown in the candidate strip.
+static NSArray *kanaPlan(NSString *raw, NSArray *groups, id reply) {
+    if (![reply isKindOfClass:NSDictionary.class]) return nil;
+    NSString *text=reply[@"text"];
+    NSArray *ranks=reply[@"ranks"];
+    if (![text isKindOfClass:NSString.class] || ![ranks isKindOfClass:NSArray.class] ||
+        !text.length || text.length>raw.length*2) return nil;
+    NSUInteger i=0, j=0;
+    BOOL hasKanji=NO;
+    while (i<raw.length) {
+        if (!kanaLetter([raw characterAtIndex:i])) {
+            if (j>=text.length || [raw characterAtIndex:i++]!=[text characterAtIndex:j++]) return nil;
+            continue;
+        }
+        while (i<raw.length && kanaLetter([raw characterAtIndex:i])) i++;
+        NSUInteger start=j;
+        while (j<text.length) {
+            unichar c=[text characterAtIndex:j];
+            if (c>=0x4e00 && c<=0x9fff) hasKanji=YES;
+            else if (!kanaLetter(c) && c!=0x3005 && c!=0x30f6) break;
+            j++;
+        }
+        if (j==start) return nil;
+    }
+    if (j!=text.length || !hasKanji) return nil;
+    NSArray *segments=ruleSegments(text,groups);
+    if (!ranks.count && !suggestionCount(segments)) return segments;
+    return rankedSegments(segments,ranks);
 }

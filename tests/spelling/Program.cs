@@ -32,6 +32,27 @@ try
     Check("その橋を見てください。");
     Check("吸収で買ったタオルは、水をよく吸収します。");
     Check("We took our winter coats to the shop.", "We took our winter coats to the shop.");
+    string Recover(string raw, SpellingIndex index)
+    {
+        var plan = model.RestoreKana(raw, index);
+        if (plan == null) return raw;
+        return CorrectionDictionary.Compose(plan.Text, plan.Slots, plan.Ranks.Select(r => r[0]).ToArray());
+    }
+    const string reading = "このさきのはしのぶぶんにははしがかかってそのさきにはしやさんがうってます。";
+    if (dictionary.FindMatches(reading).Count != 0 ||
+        Recover(reading, dictionary.Index) != "この先の端の部分には橋がかかってその先に箸屋さんが売ってます。")
+        throw new Exception("Three homophones in one kana-only utterance");
+    if (Recover("わたしはしごとをしています。", dictionary.Index) != "私は仕事をしています。" ||
+        Recover("はしのうえではしをつかってごはんをたべました。", dictionary.Index) != "橋の上で箸を使ってご飯を食べました。")
+        throw new Exception("Kana matches must respect word boundaries and context");
+    if (Recover("あしたのかいぎのしりょうを、じゅんびしてください。", new SpellingIndex([])) !=
+        "明日の会議の資料を、準備してください。")
+        throw new Exception("Kana restoration with no personal dictionary must preserve punctuation");
+    foreach (string normal in new[] { "おはようございます。", "はし", "明日のかいぎのしりょうをじゅんびしてください。",
+                                      "Hello, これからよろしくおねがいします。", "회의 자료를 준비해 주세요.", new string('あ', 513) })
+        if (model.RestoreKana(normal, dictionary.Index) != null)
+            throw new Exception($"Short, mixed or oversized input should pass through: {normal}");
+    Console.WriteLine("PASS: kana-only recovery, three homophones, word boundaries, punctuation and untouched mixed input");
     if (!dictionary.TrySaveGroup(0, ["橋", "箸"])) throw new Exception("Dictionary edit failed");
     Check("新製品の使用書をよく読んでから使用してください。あとは橋と箸です。");
     Check("製品の使用書を読んでから使用してください。橋を渡った先のお店で橋を使ってうどんを食べた。",

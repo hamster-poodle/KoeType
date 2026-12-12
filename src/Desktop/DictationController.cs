@@ -42,7 +42,7 @@ namespace KoeType.Desktop
         private readonly ResultHistory history;
         internal CorrectionDictionary Dictionary { get; }
         private readonly Task<SpellingModel?> spelling;
-        private Task<int[][]?>? pendingChoice;
+        private Task<SpellingPlan?>? pendingChoice;
         private readonly Func<DesktopSettings> settings;
         private readonly System.Windows.Forms.Timer holdTimer;
         private readonly SynchronizationContext? ui = SynchronizationContext.Current;
@@ -461,17 +461,26 @@ namespace KoeType.Desktop
         {
             if (!spelling.IsCompletedSuccessfully || spelling.Result is not { } model ||
                 pendingChoice?.IsCompleted == false || cancellation.IsCancellationRequested) return (text, null);
-            var slots = Dictionary.FindMatches(text);
-            if (slots.Count == 0) return (text, null);
+            var dictionary = Dictionary.Index;
+            bool kana = SpellingModel.IsKanaUtterance(text);
+            var matches = kana ? null : dictionary.FindMatches(text);
+            if (matches is { Count: 0 }) return (text, null);
 
-            var choice = pendingChoice = Task.Run(() =>
+            var choice = pendingChoice = Task.Run<SpellingPlan?>(() =>
             {
-                try { return model.Choose(text, slots); }
+                try
+                {
+                    if (matches == null) return model.RestoreKana(text, dictionary);
+                    var result = model.Choose(text, matches);
+                    return result == null ? null : new SpellingPlan(text, matches, result);
+                }
                 catch (Exception ex) { DesktopLog.Error("表記の選択", ex); return null; }
             });
             var completed = await Task.WhenAny(choice, Task.Delay(250, cancellation)).ConfigureAwait(true);
-            if (completed != choice || cancellation.IsCancellationRequested || choice.Result is not { } ranks)
+            if (completed != choice || cancellation.IsCancellationRequested || choice.Result is not { } plan)
                 return (text, null);
+            var (sentence, slots, ranks) = plan;
+            if (slots.Count == 0) return (sentence, null);
             var picks = ranks.Select(r => r[0]).ToArray();
             if (ranks.Any(r => r.Length > 1))
             {
@@ -487,11 +496,11 @@ namespace KoeType.Desktop
                 if (win32.Caret == null && !anchor.Task.IsCompleted)
                     await Task.WhenAny(anchor.Task, Task.Delay(75, cancellation));
                 var position = IndicatorPlacement.Choose(win32, anchor.Task.IsCompletedSuccessfully ? anchor.Task.Result : null, target, preferCaret: true);
-                using var strip = new SpellingStrip(text, slots, ranks, picks, target, position, focus);
+                using var strip = new SpellingStrip(sentence, slots, ranks, picks, target, position, focus);
                 failure = await strip.PromptAsync(cancellation);
                 if (failure != null) return (text, failure);
             }
-            return (CorrectionDictionary.Compose(text, slots, picks), null);
+            return (CorrectionDictionary.Compose(sentence, slots, picks), null);
         }
 
         private void EndSession(string? notice = null, Exception? failure = null)

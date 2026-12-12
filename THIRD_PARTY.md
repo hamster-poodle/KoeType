@@ -14,6 +14,10 @@
 
 [mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small)（Copyright (c) 2026 JHU-CLSP、MIT）の [ONNX Community INT8版](https://huggingface.co/onnx-community/mmBERT-small-ONNX/tree/80c30b260b8c60d411beb0255f11bf52d214e483) を使用します。KoeTypeでは指定した位置と語彙だけを採点するよう出力層を変更し、トークナイザーをバイナリ化しました。取得元と検証値は `spelling/prepare.py` にあります。ライセンス全文は `licenses/mmBERT-MIT.txt`、[ONNX Runtime 1.31.0](https://github.com/microsoft/onnxruntime) のライセンス・第三者表示は `licenses/onnxruntime-*` にあります。
 
+## ひらがなからの表記復元
+
+[Mozcのオープンソース辞書](https://github.com/google/mozc/tree/2b9916deb8204f121a91e6ddad7bf88f0567d706/src/data/dictionary_oss)を使用します。`spelling/prepare_kana.py` で見出し語を絞り、接尾語を補い、単語のコストと品詞間の接続コストをバイナリ化しました。Google、奈良先端科学技術大学院大学（IPAdic）、ICOT、沖縄辞書に関する表示・条件は配布物の `licenses/Mozc-LICENSE.txt` にあります。
+
 ## 音声認識モデルの利用と再配布
 
 モデルは [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) の下で商用利用・再配布が可能です。モデルを含む配布物にはライセンス全文、関係する帰属表示とNOTICEを保持し、ファイルを変更した場合には変更を明記してください。KoeTypeは変換版の重みをそのまま使用します。取得元とSHA-256はソースの `models.csv` に固定しています。

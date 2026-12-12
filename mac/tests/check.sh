@@ -10,7 +10,7 @@ cp ../Info.plist "$app/Contents/"
 if [[ -n "${KOETYPE_TEST_APP:-}" ]]; then
     cp "$KOETYPE_TEST_APP/Contents/MacOS/Engine" "$app/Contents/MacOS/"
     mkdir -p "$app/Contents/Resources/models"
-    cp "$KOETYPE_TEST_APP/Contents/Resources/models/"mmbert.{onnx,bpe} "$app/Contents/Resources/models/"
+    cp "$KOETYPE_TEST_APP/Contents/Resources/models/"{mmbert.onnx,mmbert.bpe,kana.bin} "$app/Contents/Resources/models/"
 fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"
 if [[ -d ../../preview/mac ]]; then cp ../../preview/mac/*.html "$app/Contents/Resources/ui/"; else cp "${KOETYPE_UI_DIR:?}"/*.html "$app/Contents/Resources/ui/"; fi

@@ -17,8 +17,7 @@ namespace KoeType.Desktop
     {
         private readonly string path;
         private IReadOnlyList<IReadOnlyList<string>> groups = Array.Empty<IReadOnlyList<string>>();
-        private Dictionary<string, IReadOnlyList<string>> owner = new(StringComparer.Ordinal);
-        private string[] longestFirst = Array.Empty<string>();
+        public SpellingIndex Index { get; private set; } = new([]);
 
         public bool Available { get; private set; } = true;
 
@@ -121,11 +120,7 @@ namespace KoeType.Desktop
         private void Use(List<IReadOnlyList<string>> next)
         {
             groups = next;
-            owner = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-            foreach (IReadOnlyList<string> group in next)
-                foreach (string term in group) owner[term] = group;
-            // Longest first; equal lengths in ordinal order so the scan never depends on the file's order.
-            longestFirst = owner.Keys.OrderByDescending(t => t.Length).ThenBy(t => t, StringComparer.Ordinal).ToArray();
+            Index = new SpellingIndex(groups);
         }
 
         /// <summary>The spellings an editor's fields hold: trimmed, without blanks or repeats, in field order.</summary>
@@ -189,36 +184,7 @@ namespace KoeType.Desktop
             }
         }
 
-        /// <summary>
-        /// Literal, ordinal, non-overlapping matches from the left; at each position the longest spelling wins. Nothing
-        /// is replaced here: each match carries its whole group in dictionary order.
-        /// </summary>
-        public IReadOnlyList<Slot> FindMatches(string original)
-        {
-            if (owner.Count == 0 || original.Length == 0) return Array.Empty<Slot>();
-            var found = new List<Slot>();
-            int index = 0;
-            while (index < original.Length)
-            {
-                string? match = null;
-                foreach (string term in longestFirst)
-                {
-                    if (original.AsSpan(index).StartsWith(term, StringComparison.Ordinal))
-                    {
-                        match = term;
-                        break;
-                    }
-                }
-                if (match == null)
-                {
-                    index++;
-                    continue;
-                }
-                found.Add(new Slot(index, match, owner[match]));
-                index += match.Length;
-            }
-            return found;
-        }
+        public IReadOnlyList<Slot> FindMatches(string original) => Index.FindMatches(original);
 
         /// <summary>Use only indices from a complete, valid result. Never rescan the replacements.</summary>
         public static string Compose(string original, IReadOnlyList<Slot> matches, IReadOnlyList<int>? choices)

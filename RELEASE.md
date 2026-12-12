@@ -7,7 +7,7 @@
 | 環境 | Assets から選ぶファイル | 初期キー |
 | --- | --- | --- |
 | Windows x64・ベータ版 | `KoeType-1.0.1-beta.2-Windows-x64.zip` | Copilot |
-| Apple Silicon・macOS 14以降・開発版 | `KoeType-1.0.1-build10-development-Apple-Silicon.zip` | Control＋Option＋Space |
+| Apple Silicon・macOS 14以降・開発版 | `KoeType-1.0.1-build11-development-Apple-Silicon.zip` | Control＋Option＋Space |
 
 **Windows**：ZIPをすべて展開し、`KoeType.exe` を起動します。Copilotキーがない場合は「設定 → 録音キー」で変更できます。未署名のため、Windowsが警告を表示することがあります。
 

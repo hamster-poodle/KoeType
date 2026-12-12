@@ -129,22 +129,24 @@ function selectedSpan(p){
  return end>start?[start,end]:null
 }
 function correct(index,text,span){
- const [start,end]=span??[0,0];
  const d=modal('dictionary.correct'),fields=el('div',undefined,'fields'),source=el('textarea'),replacement=el('input');
- source.value=text;source.readOnly=true;source.dir=replacement.dir='auto';field(fields,'history.selected',source);field(fields,'dictionary.replacement',replacement);d.append(fields);
- // Textarea offsets are UTF-16 but CR/CRLF are normalized to LF by HTML.
- const normalized=s=>s.replace(/\r\n?/g,'\n');
- const offsets=[0];for(let i=0;i<text.length;i++){if(text[i]==='\r'&&text[i+1]==='\n')i++;offsets.push(i+1)}
- source.focus();source.setSelectionRange(normalized(text.slice(0,start)).length,normalized(text.slice(0,end)).length);
- let a=start,b=end;
- function capture(){a=offsets[source.selectionStart];b=offsets[source.selectionEnd];sync()}
+ let [a,b]=span??[0,0];
+ source.readOnly=true;source.dir=replacement.dir='auto';field(fields,'history.selected',source);field(fields,'dictionary.replacement',replacement);d.append(fields);
+ // Display only the chosen words. Keep the original offsets even if the same words occur twice.
+ function showSelection(){source.value=text.slice(a,b);source.scrollTop=0}
  const apply=remember=>{if(a>=b||!replacement.value)return;
  d.close();send('correct',{index,text,start:a,end:b,replacement:replacement.value,remember})};
  const once=btn(t('dictionary.once'),()=>apply(false)),remember=btn(t('dictionary.saveCandidate'),()=>apply(true),'primary');
  function sync(){once.disabled=remember.disabled=!replacement.value||a>=b}
+ replacement.oninput=sync;sync();actions(d,once,remember,closeButton(d));
+ if(span){showSelection();replacement.focus();return}
+ // Without a prior selection, let the user choose in the dialog. Map normalized line breaks back to UTF-16.
+ const offsets=[0];for(let i=0;i<text.length;i++){if(text[i]==='\r'&&text[i+1]==='\n')i++;offsets.push(i+1)}
+ source.value=text;source.focus();source.setSelectionRange(0,0);
+ function capture(){a=offsets[source.selectionStart];b=offsets[source.selectionEnd];sync()}
  source.onselect=source.onkeyup=source.onpointerup=source.onselectionchange=()=>{if(document.activeElement===source)capture()};
- source.onblur=()=>{if(source.selectionEnd>source.selectionStart)capture()};
- replacement.oninput=sync;capture();actions(d,once,remember,closeButton(d))
+ source.onblur=()=>{if(source.selectionEnd>source.selectionStart)capture();if(a<b)showSelection()};
+ source.onfocus=()=>{source.value=text;source.setSelectionRange(offsets.indexOf(a),offsets.indexOf(b))}
 }
 // Each match keeps the recognized spelling until another of its group is chosen; Space cycles, Enter inserts.
 let reviewKey='',picks=[],active=0,toggle=()=>{},move=()=>{};

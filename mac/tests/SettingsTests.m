@@ -145,7 +145,7 @@ int main(void) {
               "button.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));"
               "s.removeAllRanges();button.click();"
               "const src=document.querySelector('dialog textarea'),field=document.querySelector('dialog input');"
-              "if(src.selectionStart!==6||src.selectionEnd!==8)throw Error('lost second occurrence: '+src.selectionStart+':'+src.selectionEnd);"
+              "if(src.value!=='使用'||document.activeElement!==field)throw Error('expected only selected words: '+src.value);"
               "field.focus();field.value='仕様';field.dispatchEvent(new Event('input'));"
               "document.querySelector('dialog .actions button').click()",deadline);
         spin(^{return [p.history.firstObject isEqual:@"😀 使用\r\n仕様を確認"];},deadline);
@@ -154,7 +154,8 @@ int main(void) {
               "const src=document.querySelector('dialog textarea'),field=document.querySelector('dialog input'),save=document.querySelector('dialog .primary');"
               "field.focus();field.value='利用';field.dispatchEvent(new Event('input'));"
               "if(!save.disabled)throw Error('unexpected full replacement');"
-              "src.focus();src.setSelectionRange(3,5);src.dispatchEvent(new Event('select'));field.focus();save.click()",deadline);
+              "src.focus();src.setSelectionRange(3,5);src.dispatchEvent(new Event('select'));field.focus();"
+              "if(src.value!=='使用')throw Error('wrong manual selection: '+src.value);save.click()",deadline);
         spin(^{return [p.history.firstObject isEqual:@"😀 利用\r\n仕様を確認"];},deadline);
         NSCAssert([p.history.firstObject isEqual:@"😀 利用\r\n仕様を確認"] &&
                   [storedGroups(defaults).lastObject isEqual:(@[@"使用",@"利用"])],@"remember selected substring only");

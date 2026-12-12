@@ -65,18 +65,27 @@ static NSUInteger suggestionCount(NSArray<NSDictionary *> *segments) {
     for (NSDictionary *s in segments) if (s[@"options"]) n++;
     return n;
 }
-// Accept one index per occurrence. A missing or invalid reply leaves the original text intact.
-static NSString *chosenText(NSArray<NSDictionary *> *segments, NSArray *choices) {
+// Each row is either a final index or a permutation of one registered group. Validate
+// the entire reply before exposing any choices. The engine never supplies display text.
+static NSArray<NSDictionary *> *rankedSegments(NSArray<NSDictionary *> *segments, NSArray *choices) {
     if (!choices.count || choices.count!=suggestionCount(segments)) return nil;
-    NSMutableString *out = [NSMutableString string];
+    NSMutableArray *out = [NSMutableArray array];
     NSUInteger n=0;
     for (NSDictionary *s in segments) {
         NSArray *options = s[@"options"];
-        if (!options) { [out appendString:s[@"text"]]; continue; }
-        id pick=choices[n++];
-        if (![pick isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)pick)==CFBooleanGetTypeID() ||
-            [pick doubleValue]!=[pick integerValue] || [pick integerValue]<0 || [pick unsignedIntegerValue]>=options.count) return nil;
-        [out appendString:options[[pick unsignedIntegerValue]]];
+        if (!options) { [out addObject:s]; continue; }
+        NSArray *row=choices[n++];
+        if (![row isKindOfClass:NSArray.class] || (row.count!=1 && row.count!=options.count) || row.count>32) return nil;
+        NSMutableIndexSet *seen=[NSMutableIndexSet indexSet];
+        NSMutableArray *ranked=[NSMutableArray array];
+        for (id pick in row) {
+            if (![pick isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)pick)==CFBooleanGetTypeID() ||
+                [pick doubleValue]!=[pick integerValue] || [pick integerValue]<0 || [pick unsignedIntegerValue]>=options.count ||
+                [seen containsIndex:[pick unsignedIntegerValue]]) return nil;
+            [seen addIndex:[pick unsignedIntegerValue]];
+            [ranked addObject:options[[pick unsignedIntegerValue]]];
+        }
+        [out addObject:ranked.count==1 ? @{@"text":ranked[0]} : @{@"text":ranked[0],@"options":ranked}];
     }
     return out;
 }

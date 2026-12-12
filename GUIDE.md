@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.3-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.4-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
@@ -73,7 +73,9 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 「要注意語」には、間違えやすい表記を1組として登録します。たとえば **橋・箸・端** を登録して「川の上のはしを渡り、店ではしを使ってそばを食べた」と話すと、同じ「はし」でも場所ごとに「橋」と「箸」を使い分けます。登録順に優先度はありません。登録語を含まない文章はそのまま入力します。
 
-Windows・Macとも、端末内のAI（mmBERT-small）が文脈を読み、登録した候補から箇所ごとに表記を選びます。短文でも確認を挟まず、文全体を一度に入力します。モデルの準備中や時間切れなどで結果が得られないときは、音声認識どおりに入力します。
+Windows・Macとも、端末内のAI（mmBERT-small）が文脈に合わせて表記を選びます。判断が僅差の語だけ、下線の下に候補が一列で並びます。第一候補なら **Enter**、変更するなら **← →** で選んで **Enter** を押します。候補を直接クリックしても決まります。
+
+複数あるときは順番に選び、最後に文章全体が一度だけ入ります。**Esc** で入力を取り消すと、認識した文章が履歴に残ります。モデルの準備中や時間切れなどで結果が得られないときは、音声認識どおりに入力します。
 
 **履歴を探す：** Windows版の設定または履歴で **Ctrl + F** を押し、探したい言葉を入力します。**↑ / ↓** で検索結果を選び、**Enter** で本文へ移動します。**Esc** で検索を閉じます。検索対象は起動中の直近20件です。
 
@@ -110,7 +112,7 @@ Place the cursor in a text field. Press the recording shortcut, speak, then pres
 
 **Speech language** defaults to **Auto-detect**. Choose a language to use it for the entire recording. The display language is independent of the speech language.
 
-Group frequently confused spellings in **Words to review**. The on-device model chooses from your saved spellings for each occurrence. KoeType inserts the whole sentence without prompting, even for short phrases. If the model is unavailable or times out, KoeType uses the original transcription. You can correct the result in **History**.
+Group frequently confused spellings in **Words to review**. The on-device model picks a spelling for each occurrence. Only close calls show a row of choices. Press **Enter** to accept the first suggestion, use the arrow keys then **Enter**, or click a spelling. KoeType inserts the whole sentence once, after the last choice. **Esc** cancels insertion and keeps the transcription in **History**. If the model is unavailable or times out, KoeType uses the original transcription.
 
 The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
 

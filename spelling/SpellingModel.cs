@@ -71,13 +71,13 @@ public sealed class SpellingModel : IDisposable
     static bool Word(char c) => c == '_' || char.IsLetterOrDigit(c) &&
         !(c is >= '\u3040' and <= '\u30ff' or >= '\u3400' and <= '\u9fff' or >= '\uac00' and <= '\ud7af');
 
-    // Every complete word gets a decision, even in isolation. A substring of a
-    // different word stays intact without vetoing the other matches in the sentence.
-    public int[]? Choose(string text, IReadOnlyList<Slot> slots)
+    // A singleton is final. Only close calls return the complete group in preference
+    // order. Neither host needs the model's scores or a second inference.
+    public int[][]? Choose(string text, IReadOnlyList<Slot> slots)
     {
         if (slots.Count == 0 || text.Length > 2048) return null;
         var indices = new List<int>();
-        var result = new int[slots.Count];
+        var result = new int[slots.Count][];
         int cursor = 0;
         for (int i = 0; i < slots.Count; i++)
         {
@@ -88,7 +88,7 @@ public sealed class SpellingModel : IDisposable
                 !s.Candidates.Contains(s.Source) || s.Candidates.Any(w => w.Length is 0 or > 128)) return null;
             if ((s.Start > 0 && Word(s.Source[0]) && Word(text[s.Start-1])) ||
                 (end < text.Length && Word(s.Source[^1]) && Word(text[end])))
-                result[i] = s.Candidates.Index().First(c => c.Item == s.Source).Index;
+                result[i] = [s.Candidates.Index().First(c => c.Item == s.Source).Index];
             else indices.Add(i);
             cursor = end;
         }
@@ -103,7 +103,7 @@ public sealed class SpellingModel : IDisposable
 
     record Option(int Position, int[] Tokens);
 
-    int[]? Rank(string text, IReadOnlyList<Slot> slots)
+    int[][]? Rank(string text, IReadOnlyList<Slot> slots)
     {
         var rows = new List<int[]>();
         var positions = new List<(int Row,int At)>();
@@ -206,17 +206,16 @@ public sealed class SpellingModel : IDisposable
             }
         double Score(Option o) => o.Tokens.Select((t,j) =>
             (double)scores[(o.Position+j)*vocab.Length+columns[t]]).Average();
-        var picks = new int[groups.Length];
+        var picks = new int[groups.Length][];
         for (int i = 0; i < groups.Length; i++)
         {
-            double best = double.NegativeInfinity;
-            for (int j = 0; j < groups[i].Length; j++)
-            {
-                double score = Score(groups[i][j]);
-                if (!double.IsFinite(score)) return null;
-                if (score > best || (score == best && slots[i].Candidates[j] == slots[i].Source))
-                    (best, picks[i]) = (score, j);
-            }
+            var values = groups[i].Select(Score).ToArray();
+            if (values.Any(x => !double.IsFinite(x))) return null;
+            var order = Enumerable.Range(0, values.Length)
+                .OrderByDescending(j => values[j])
+                .ThenByDescending(j => slots[i].Candidates[j] == slots[i].Source).ToArray();
+            const double closeMargin = .5;
+            picks[i] = values[order[0]] - values[order[1]] <= closeMargin ? order : [order[0]];
         }
         return picks;
     }

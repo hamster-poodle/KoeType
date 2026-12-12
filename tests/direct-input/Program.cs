@@ -11,7 +11,7 @@ using System.Windows.Forms;
 using KoeType.Desktop;
 using KoeType.Spelling;
 
-// Only the child process's plain text field receives input. No selection keys, microphone or user dictionary.
+// Only the child process's plain text field receives input. The dictionary and text are test fixtures.
 internal static class DirectInputTests
 {
     private static int failures;
@@ -225,16 +225,20 @@ internal static class DirectInputTests
         var loading = new TaskCompletionSource<SpellingModel?>();
         using var controller = new DictationController(null, null, keys, indicator, new ResultHistory(),
             () => new DesktopSettings(), dictionary, loading.Task);
-        async Task<string> Decide(string text) =>
-            await controller.ChooseSpellingAsync(text, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+        async Task<string> Decide(string text)
+        {
+            var decision = await controller.ChooseSpellingAsync(text, TargetSnapshot.Capture(),
+                Task.FromResult<FocusedElementInfo?>(null), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+            return decision.Failure == null ? decision.Text : throw new Exception(decision.Failure.Reason);
+        }
         Expect(await Decide("使用書") == "使用書", "recognition passes through during startup");
         loading.SetResult(new SpellingModel(models));
         Expect(await Decide("使用書") == "仕様書", "short text needs no confirmation");
         Expect(await Decide("会議です。") == "会議です。", "no match");
         string large = "使用書" + new string('あ', 2100);
         Expect(await Decide(large) == large, "out-of-budget input is preserved");
-        const string raw = "製品の使用書を読んでから使用してください。橋を渡った先のお店で橋を使ってうどんを食べた。";
-        const string expected = "製品の仕様書を読んでから使用してください。橋を渡った先のお店で箸を使ってうどんを食べた。";
+        const string raw = "じゃあこの使用書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";
+        const string expected = "じゃあこの仕様書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";
         string output = Path.Combine(folder, "field.txt");
         using Process child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--target \"{output}\"") { UseShellExecute = false })!;
         NativeMethods.AllowSetForegroundWindow(child.Id);
@@ -264,24 +268,91 @@ internal static class DirectInputTests
             original.IsPassword = false;
             other.IsPassword = true;
             Expect(TargetGuard.Check(start, original, start, other) is { OfferCopy: false }, "a password field at insertion time is refused");
-            string text = await Decide(raw);
-            Expect(text == expected && !Application.OpenForms.Cast<Form>().Any(f => f.Visible), "all four spellings resolved without a window");
+            Expect(await Decide(raw) == expected && !Application.OpenForms.Cast<Form>().Any(f => f.Visible), "all four spellings resolved without a window");
+            using var cancellation = new CancellationTokenSource();
+            var mixed = controller.ChooseSpellingAsync("製品の使用書を読んでから使用してください。橋を渡った先のお店で橋を使ってうどんを食べた。",
+                start, startFocus, cancellation.Token);
+            var strip = await GetStrip(mixed);
+            Expect(strip.AccessibleName!.Contains("仕様書") && strip.AccessibleName.Contains("箸を使って") &&
+                !strip.ContainsFocus, "automatic words are resolved around the close call without activation");
+            cancellation.Cancel();
+            Expect((await mixed).Failure?.Status == ResultStatus.NotInserted && !strip.Visible, "cancelling dismisses the strip without a send");
+
+            Expect(dictionary.TryAddEquivalent("仕様", "試用") && dictionary.TrySaveGroup(null, ["構成", "校正"]) &&
+                dictionary.TrySaveGroup(null, ["制作", "製作"]), "three-way and two independent groups");
+            var single = controller.ChooseSpellingAsync("新しい仕様についてお話しします。", start, startFocus, CancellationToken.None);
+            strip = await GetStrip(single);
+            await Task.Delay(320);
+            Expect(!single.IsCompleted && strip.Visible && strip.AccessibleName == "新しい仕様についてお話しします。" &&
+                Screen.FromHandle(start.Foreground).WorkingArea.Contains(strip.Bounds),
+                "model time limit cannot commit a close call; strip fits on screen");
+            if (Environment.GetEnvironmentVariable("KOETYPE_STRIP_SHOT") is string file)
+            {
+                using var bitmap = new Bitmap(strip.Width, strip.Height);
+                strip.DrawToBitmap(bitmap, strip.ClientRectangle);
+                bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Key(start, Keys.Right);
+            for (int i=0; i<30 && !strip.AccessibleName!.Contains("試用"); i++) await Task.Delay(20);
+            Expect(strip.AccessibleName!.Contains("試用") && Read(output) == "", "arrow previews the next spelling only");
+            Key(start, Keys.Enter);
+            var decided = await single.WaitAsync(TimeSpan.FromSeconds(2));
+            Expect(decided is ("新しい試用についてお話しします。", null), "Enter chooses the highlighted spelling");
+
+            var pair = controller.ChooseSpellingAsync("明日は構成と図版の制作の日です。", start, startFocus, CancellationToken.None);
+            strip = await GetStrip(pair);
+            Key(start, Keys.Enter);
+            await Task.Delay(120);
+            Expect(!pair.IsCompleted && Read(output) == "", "first choice does not insert a partial sentence");
+            Rectangle second = strip.Cell(1);
+            IntPtr point = (IntPtr)(((second.Top + second.Height / 2) << 16) | (second.Left + second.Width / 2));
+            SendMessage(strip.Handle, 0x0201, 1, point);
+            SendMessage(strip.Handle, 0x0202, 0, point);
+            var (text, failure) = await pair.WaitAsync(TimeSpan.FromSeconds(2));
+            Expect(failure == null && text == "明日は校正と図版の制作の日です。", "Enter accepts the first word, click changes only the second");
             Expect(TargetSnapshot.Capture().FocusWindow == start.FocusWindow, "the target kept its focus");
-            Expect(Read(output) == string.Empty, "inference itself does not modify the field");
+            Expect(Read(output) == string.Empty && !File.Exists(output + ".keys"), "no draft or selection keystrokes leaked to the field");
             int count = 0;
             InsertOutcome outcome = await TextInsertion.RunAsync(text, start, startFocus, 0, CancellationToken.None, () => count++);
-            for (int i = 0; i < 40 && Read(output) != expected; i++) await Task.Delay(50);
+            for (int i = 0; i < 40 && Read(output) != text; i++) await Task.Delay(50);
             Expect(outcome.Status == ResultStatus.Inserted && count == 1, "single dispatch: " + outcome.Status + " " + outcome.Reason);
-            Expect(Read(output) == expected, "the test field holds exactly the chosen text");
+            Expect(Read(output) == text, "the test field holds exactly the chosen text");
             // Exercise the separate permission-notice UI outside the automatic insertion path.
             AccessRecovery(start, text);
-            Expect(Read(output) == expected, "offering a copy does not paste or retry");
+            Expect(Read(output) == text, "offering a copy does not paste or retry");
         }
         finally
         {
             File.WriteAllText(output + ".quit", string.Empty);
             if (!child.WaitForExit(5000)) child.Kill();
         }
+    }
+
+    private static async Task<SpellingStrip> GetStrip(Task<(string Text, InsertOutcome? Failure)> decision)
+    {
+        for (int i = 0; i < 80 && !decision.IsCompleted; i++)
+        {
+            if (Application.OpenForms.OfType<SpellingStrip>().SingleOrDefault() is { Visible: true } strip) return strip;
+            await Task.Delay(25);
+        }
+        throw new Exception(decision.IsCompleted ? "No strip: " + (await decision).Failure?.Reason : "Strip timed out");
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    private static void Key(TargetSnapshot target, Keys key)
+    {
+        var now = TargetSnapshot.Capture();
+        if (now.ProcessId != target.ProcessId || now.FocusWindow != target.FocusWindow ||
+            !Application.OpenForms.OfType<SpellingStrip>().Any(f => f.Visible) || Control.ModifierKeys != Keys.None)
+            throw new Exception("Test field not ready for key input");
+        var down = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
+        down.U.ki.wVk = (ushort)key;
+        var up = down;
+        up.U.ki.dwFlags = NativeMethods.KEYEVENTF_KEYUP;
+        if (NativeMethods.SendInput(2, [down,up], Marshal.SizeOf<NativeMethods.INPUT>()) != 2)
+            throw new Exception("Test key not sent");
     }
 
     private static string Read(string file)
@@ -309,6 +380,7 @@ internal static class DirectInputTests
             form.Controls.Add(box);
             // A periodic rewrite can truncate an unchanged result just as the parent reads it.
             box.TextChanged += (_, _) => File.WriteAllText(output, box.Text);
+            box.KeyDown += (_, e) => File.AppendAllText(output + ".keys", e.KeyCode.ToString());
             using var timer = new System.Windows.Forms.Timer { Interval = 50 };
             long started = Environment.TickCount64;
             timer.Tick += (_, _) =>

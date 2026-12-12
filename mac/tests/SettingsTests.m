@@ -6,10 +6,15 @@
 @interface Probe : Controller
 @property NSUInteger toggles, finishes;
 @property(strong) NSMutableArray<NSString *> *delivered;
+@property BOOL moved;
 @end
 @implementation Probe
 - (void)toggle:(id)sender { self.toggles++; }
 - (void)finish { self.finishes++; }
+- (AXError)selectionTarget:(NSRect *)anchor {
+    if (anchor) *anchor=NSMakeRect(200,200,1,22);
+    return self.moved ? kAXErrorInvalidUIElement : kAXErrorSuccess;
+}
 - (void)deliver:(NSString *)text to:(id)target pid:(pid_t)pid {
     [self.delivered addObject:text];
     [self.history insertObject:text atIndex:0];
@@ -43,7 +48,7 @@ static void checkDelivery(void) {
     NSCAssert(d.requests==1 && d.settingsOpened==1 && !d.notices && !d.attempts &&
               [d.history isEqual:@[@"権限が必要です。"]],@"denied after setup: keep text and open settings");
 
-    [d deliver:chosenText(ruleSegments(@"使用書",@[@[@"使用書",@"仕様書"]]),@[@1]) to:nil pid:0];
+    [d applyPlan:rankedSegments(ruleSegments(@"使用書",@[@[@"使用書",@"仕様書"]]),@[@[@1]]) original:@"使用書"];
     NSCAssert(d.requests==2 && d.settingsOpened==2 && !d.notices && !d.attempts &&
               d.history.count==2 && [d.history.firstObject isEqual:@"仕様書"],@"preserve automatic spelling on denial");
 
@@ -84,9 +89,45 @@ static void checkDirect(Probe *p, NSString *raw, NSString *expected) {
     NSUInteger count=p.delivered.count;
     [p present:raw];
     spin(^{return (BOOL)!p.worker;},[NSDate dateWithTimeIntervalSinceNow:2]);
-    NSCAssert(!p.worker && !p.panel.visible && !p.escape && [p.section isEqual:@"dictionary"],@"unexpected UI or pending input");
+    NSCAssert(!p.worker && !p.strip && !p.panel.visible && !p.escape && [p.section isEqual:@"dictionary"],@"unexpected UI or pending input");
     NSCAssert(p.delivered.count==count+1 && [p.delivered.lastObject isEqual:expected] &&
               [p.history.firstObject isEqual:expected],@"expected one delivery of %@, got %@",expected,p.delivered.lastObject);
+}
+
+static void checkStrip(Probe *p) {
+    NSString *raw=@"使用書の構成と図版の制作";
+    NSArray *segments=ruleSegments(raw,@[@[@"使用",@"仕様"],@[@"構成",@"校正"],@[@"制作",@"製作"]]);
+    NSArray *plan=rankedSegments(segments,@[@[@1],@[@1,@0],@[@0,@1]]);
+    NSUInteger n=p.delivered.count;
+    [p applyPlan:plan original:raw];
+    [p refresh];
+    SpellingStrip *strip=p.strip;
+    NSCAssert(strip.popup.visible && !strip.popup.keyWindow && !p.panel.visible && p.escape &&
+              [strip.words isEqual:(@[@"校正",@"構成"])] && [strip.before isEqual:@"仕様書の"],@"only close words, best first");
+    [strip key:kVK_RightArrow down:YES];
+    [strip key:kVK_Return down:YES];
+    [strip key:kVK_Return down:YES];
+    [strip key:kVK_Return down:NO];
+    NSCAssert(p.delivered.count==n && [strip.words isEqual:(@[@"制作",@"製作"])] && strip.index==0 &&
+              [strip.before isEqual:@"仕様書の構成と図版の"],@"no early delivery or repeated return");
+    NSRect r=[strip cellAt:1];
+    NSPoint pt=[strip convertPoint:NSMakePoint(NSMidX(r),NSMidY(r)) toView:nil];
+    for (NSNumber *type in @[@(NSEventTypeLeftMouseDown),@(NSEventTypeLeftMouseUp)]) {
+        NSEvent *e=[NSEvent mouseEventWithType:type.integerValue location:pt modifierFlags:0 timestamp:0
+            windowNumber:strip.window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+        if (e.type==NSEventTypeLeftMouseDown) [strip mouseDown:e]; else [strip mouseUp:e];
+    }
+    [strip key:kVK_Return down:NO];
+    NSCAssert(!p.strip && !p.escape && p.delivered.count==n+1 && [p.delivered.lastObject isEqual:@"仕様書の構成と図版の製作"],@"click delivers once");
+    [p applyPlan:plan original:raw];
+    [p cancel:nil];
+    NSCAssert(!p.strip && [p.history.firstObject isEqual:raw] && p.delivered.count==n+1,@"Esc saves recognition only");
+    [p applyPlan:plan original:raw];
+    p.moved=YES;
+    spin(^{return (BOOL)!p.strip;},[NSDate dateWithTimeIntervalSinceNow:1]);
+    p.moved=NO;
+    NSCAssert(!p.strip && p.delivered.count==n+1,@"lost focus discards the pending insertion");
+    puts("PASS: nonactivating strip, automatic and two close words, held Return, click, cancellation, focus loss");
 }
 
 // Real pipes: cat gives an invalid response; sleep never replies.
@@ -114,12 +155,13 @@ int main(void) {
         NSCAssert([normalizeGroups(@[@[@"吸収",@"給仕様"],@[@"旧仕様",@"給仕様",@"吸収"],@[@"x"],@[@" ",@"y"],@"bad"]) isEqual:@[wave]],@"normalize");
         NSArray *segments=ruleSegments(@"吸収と旧仕様、給仕様",@[wave]);
         NSCAssert(suggestionCount(segments)==3 && [segments[2][@"options"] isEqual:wave],@"any member matches its whole group");
-        NSCAssert([chosenText(segments,@[@2,@0,@1]) isEqual:@"旧仕様と吸収、給仕様"],@"any member can be chosen per occurrence");
-        for (NSArray *bad in @[@[],@[@2],@[@2,NSNull.null,@0],@[@2,@YES,@0],@[@1,@1.5,@0],@[@1,@-1,@0],@[@0,@0,@3],@[@0,@"x",@1]])
-            NSCAssert(!chosenText(segments,bad),@"reject invalid engine reply %@",bad);
+        NSCAssert([[[rankedSegments(segments,@[@[@2],@[@0],@[@1]]) valueForKey:@"text"] componentsJoinedByString:@""] isEqual:@"旧仕様と吸収、給仕様"],@"any member can be chosen per occurrence");
+        for (id bad in @[@[],NSNull.null,@2,@[@YES],@[@1.5],@[@-1],@[@3],@[@"x"],@[@0,@1],@[@0,@1,@1],@[@0,@1,@3]]) {
+            NSCAssert(!rankedSegments(segments,@[@[@2],bad,@[@0]]),@"reject invalid engine reply %@",bad);
+        }
         segments=ruleSegments(@"使用書と使用",@[@[@"使用書",@"仕様書"],@[@"使用",@"利用"]]);
         NSCAssert(suggestionCount(segments)==2 && [segments[1][@"text"] isEqual:@"と"],@"longest literal matches");
-        NSCAssert([chosenText(segments,@[@1,@1]) isEqual:@"仕様書と利用"],@"no re-matching");
+        NSCAssert([[[rankedSegments(segments,@[@[@1],@[@1]]) valueForKey:@"text"] componentsJoinedByString:@""] isEqual:@"仕様書と利用"],@"no re-matching");
         NSCAssert(suggestionCount(ruleSegments(@"会議は午後",@[wave]))==0,@"no match");
         // A pair saved before groups existed matches from either side. (Isolated test defaults; see check.sh.)
         [defaults setObject:@{@"使用書":@"仕様書"} forKey:@"dictionary"];
@@ -184,6 +226,7 @@ int main(void) {
         puts("PASS: reversed selection, second occurrence, emoji, CRLF, manual selection and dictionary");
 
         [p.panel performClose:nil];
+        checkStrip(p);
         checkDirect(p,@"明日までに給仕様を確認、吸収も",@"明日までに給仕様を確認、吸収も");
         p.speller=stub(@"/bin/cat",@[]);
         p.spellingReady=YES;
@@ -212,12 +255,31 @@ int main(void) {
             NSString *mixed=@"製品の使用書を読んでから使用してください。橋を渡った先のお店で橋を使ってうどんを食べた。";
             NSString *expected=@"製品の仕様書を読んでから使用してください。橋を渡った先のお店で箸を使ってうどんを食べた。";
             checkDirect(p,mixed,expected);
+            checkDirect(p,@"じゃあこの使用書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。",
+                @"じゃあこの仕様書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。");
             checkDirect(p,@"使用書",@"仕様書");
             NSString *longText=[@"使用書" stringByPaddingToLength:2200 withString:@"あ" startingAtIndex:0];
             checkDirect(p,longText,longText);
             NSString *large=[@"使用書" stringByPaddingToLength:12000 withString:@"あ" startingAtIndex:0];
             checkDirect(p,large,large);
             checkDirect(p,mixed,expected);
+            saveGroups(defaults,@[@[@"仕様",@"使用",@"試用"]]);
+            NSUInteger n=p.delivered.count;
+            [p present:@"新しい仕様についてお話しします。"];
+            spin(^{return (BOOL)!p.worker;},[NSDate dateWithTimeIntervalSinceNow:2]);
+            NSCAssert(p.strip.words.count==3 && !p.panel.visible && !p.strip.popup.keyWindow,@"real close call");
+            spin(^{return (BOOL)0;},[NSDate dateWithTimeIntervalSinceNow:.32]);
+            NSCAssert(p.strip && p.delivered.count==n,@"inference deadline must not decide for the user");
+            if (getenv("KOETYPE_STRIP_SHOT")) {
+                NSBitmapImageRep *bitmap=[p.strip bitmapImageRepForCachingDisplayInRect:p.strip.bounds];
+                [p.strip cacheDisplayInRect:p.strip.bounds toBitmapImageRep:bitmap];
+                [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:
+                    [NSString stringWithUTF8String:getenv("KOETYPE_STRIP_SHOT")] atomically:YES];
+            }
+            NSString *best=p.strip.words.firstObject;
+            [p.strip key:kVK_Return down:YES]; [p.strip key:kVK_Return down:NO];
+            NSString *result=[NSString stringWithFormat:@"新しい%@についてお話しします。",best];
+            NSCAssert(!p.strip && p.delivered.count==n+1 && [p.delivered.lastObject isEqual:result],@"accept top choice from Engine");
             [p.speller terminate];
             puts("PASS: packaged mmBERT, direct insertion of short, mixed and repeated text, size limits, cancellation and restart");
         }

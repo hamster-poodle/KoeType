@@ -16,9 +16,11 @@ try
         var matches = dictionary.FindMatches(input);
         var choices = model.Choose(input, matches);
         if (matches.Count == 0 || matches.Count != choices?.Length ||
-            matches.Where((m, i) => (uint)choices[i] >= (uint)m.Candidates.Count).Any())
-            throw new Exception($"Incomplete decision for {input}");
-        string output = CorrectionDictionary.Compose(input, matches, choices);
+                matches.Where((m, i) => choices[i].Length != 1 && choices[i].Length != m.Candidates.Count ||
+                    choices[i].Distinct().Count() != choices[i].Length ||
+                    choices[i].Any(j => (uint)j >= (uint)m.Candidates.Count)).Any())
+                throw new Exception($"Incomplete decision for {input}");
+            string output = CorrectionDictionary.Compose(input, matches, choices.Select(c => c[0]).ToArray());
         if (expected != null && output != expected) throw new Exception($"Unexpected decision for {input}: {output}");
     }
     Check("川の上の橋を渡り、店で橋を使ってそばを食べた。", "川の上の橋を渡り、店で箸を使ってそばを食べた。");
@@ -39,9 +41,19 @@ try
     foreach (var raw in new[] { "登録した言葉を含まない文章です。", new string('水', 2100) + "旧仕様" })
     {
         var matches = dictionary.FindMatches(raw);
-        if (CorrectionDictionary.Compose(raw, matches, model.Choose(raw, matches)) != raw)
+        if (model.Choose(raw, matches) != null)
             throw new Exception("Missing output must preserve recognition");
     }
-    Console.WriteLine("PASS: one index per occurrence, short/ambiguous text, mixed lengths, word boundaries, no match, length limit");
+    const string automatic = "じゃあこの使用書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";
+    if (model.Choose(automatic, dictionary.FindMatches(automatic)) is not [[1], [0], [1], [0]])
+        throw new Exception("Clear choices should not ask for confirmation.");
+    if (!dictionary.TryAddEquivalent("仕様", "試用")) throw new Exception("Three-way group");
+    // Quantized scores can put a different word first on arm64 and x64.
+    const string close = "新しい仕様についてお話しします。";
+    var closeSlots = dictionary.FindMatches(close);
+    var ranked = model.Choose(close, closeSlots);
+    if (ranked is not [{ Length: 3 }] || !ranked[0].Order().SequenceEqual([0,1,2]))
+        throw new Exception("Close words should offer the entire registered group.");
+    Console.WriteLine("PASS: ranked close calls, direct decisions, short text, mixed lengths, word boundaries, no match, length limit");
 }
 finally { File.Delete(file); }

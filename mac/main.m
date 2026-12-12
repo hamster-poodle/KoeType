@@ -5,6 +5,7 @@
 #import <WebKit/WebKit.h>
 #import "OutputMute.h"
 #import "CorrectionRules.h"
+#import "SpellingStrip.h"
 #include <fcntl.h>
 
 static AXError focusedInput(id *target) {
@@ -43,6 +44,7 @@ static NSArray<NSString *> *speechLanguages(void) {
 @property(strong) NSURL *dir;
 @property(strong) NSTask *worker;
 @property(strong) NSTask *speller;
+@property(strong) SpellingStrip *strip;
 @property BOOL spellingReady;
 @property(strong) id target;
 @property pid_t pid;
@@ -73,7 +75,8 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
         key.signature != 'KoeT') return eventNotHandledErr;
     Controller *app = (__bridge Controller *)data;
     BOOL down = GetEventKind(event) == kEventHotKeyPressed;
-    if (key.id == 2) { if (down) [app cancel:nil]; }
+    if (key.id >= 0x100) [app.strip key:key.id-0x100 down:down];
+    else if (key.id == 2) { if (down) [app cancel:nil]; }
     else [app keyEvent:down];
     return noErr;
 }
@@ -147,7 +150,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     return YES;
 }
 - (void)chooseKey:(id)sender {
-    if (self.choosingKey || self.recorder || self.worker || self.requesting) return;
+    if (self.choosingKey || self.recorder || self.worker || self.strip || self.requesting) return;
     self.choosingKey = YES;
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"録音キー";
@@ -189,8 +192,8 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     [self refresh];
 }
 - (void)refresh {
-    BOOL busy = self.worker != nil;
-    self.status.button.title = self.recorder ? @"● 録音中" : busy ? @"… 認識中" : @"KoeType";
+    BOOL busy = self.worker || self.strip;
+    self.status.button.title = self.recorder ? @"● 録音中" : self.worker ? @"… 認識中" : @"KoeType";
     self.toggleItem.title = [NSString stringWithFormat:@"%@　%@", self.recorder ? @"録音を確定" : @"録音開始", self.hotkey ? self.keyLabel : @""];
     self.keyItem.enabled = !self.recorder && !busy && !self.requesting;
     self.toggleItem.enabled = !busy && !self.requesting && !self.permissionSheet;
@@ -215,7 +218,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     if (down) {
         if (self.keyDown) return;
         self.keyDown=YES; self.pressTime=NSProcessInfo.processInfo.systemUptime;
-        self.holdStarted=!self.recorder && !self.worker && !self.requesting && !self.choosingKey &&
+        self.holdStarted=!self.recorder && !self.worker && !self.strip && !self.requesting && !self.choosingKey &&
             [[NSUserDefaults.standardUserDefaults stringForKey:@"mode"] isEqual:@"tapOrHold"];
         [self toggle:nil];
     } else {
@@ -245,7 +248,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     notice(@"入力先を確認できなかったため、メニューの「履歴からコピー」に残しました。");
 }
 - (void)toggle:(id)sender {
-    if (self.worker || self.requesting || self.choosingKey || self.permissionSheet) return;
+    if (self.worker || self.strip || self.requesting || self.choosingKey || self.permissionSheet) return;
     if (self.recorder) { [self finish]; return; }
     id target = nil;
     if ([self hasTextInputPermission]) focusedInput(&target);
@@ -369,7 +372,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
             if (task.running) [task terminate];
             [self startSpeller];
         }
-        [self deliver:chosenText(segments, choices) ?: text to:self.target pid:self.pid];
+        [self applyPlan:rankedSegments(segments,choices) original:text];
         [self refresh];
     };
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ finish(nil); });
@@ -377,8 +380,8 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
         NSPipe *input = task.standardInput, *output = task.standardOutput;
         NSMutableData *response = [NSMutableData data];
         if ([input.fileHandleForWriting writeData:request error:nil]) {
-            // Up to 128 indices, each at most two digits, plus separators.
-            while (response.length < 512) {
+            // At most 128 rows, each with up to 32 two-digit indices.
+            while (response.length < 16384) {
                 // The persistent engine does not close stdout between short JSON replies.
                 NSData *chunk = output.fileHandleForReading.availableData;
                 if (!chunk.length) break;
@@ -386,15 +389,55 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
                 if (((const char *)chunk.bytes)[chunk.length-1] == '\n') break;
             }
         }
-        id choices = response.length ? [NSJSONSerialization JSONObjectWithData:response options:0 error:nil] : nil;
+        BOOL complete=response.length && response.length<=16384 && ((const char *)response.bytes)[response.length-1]=='\n';
+        id choices = complete ? [NSJSONSerialization JSONObjectWithData:response options:0 error:nil] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{ finish([choices isKindOfClass:NSArray.class] ? choices : nil); });
     });
+}
+- (AXError)selectionTarget:(NSRect *)anchor {
+    if (![self hasTextInputPermission]) return kAXErrorAPIDisabled;
+    AXError error=[self checkTarget:self.target pid:self.pid];
+    if (error==kAXErrorSuccess && anchor) *anchor=spellingAnchor((__bridge AXUIElementRef)self.target);
+    return error;
+}
+- (void)applyPlan:(NSArray *)plan original:(NSString *)text {
+    if (!suggestionCount(plan)) {
+        [self deliver:plan ? [[plan valueForKey:@"text"] componentsJoinedByString:@""] : text to:self.target pid:self.pid];
+        return;
+    }
+    NSRect anchor=NSZeroRect;
+    AXError error=[self selectionTarget:&anchor];
+    if (error!=kAXErrorSuccess) {
+        [self remember:text];
+        [self reportInputError:error];
+        return;
+    }
+    SpellingStrip *strip=[SpellingStrip new];
+    self.strip=strip;
+    strip.plan=plan;
+    strip.original=text;
+    __weak Controller *weak=self;
+    NSUInteger generation=self.generation;
+    strip.currentTarget=^BOOL{
+        Controller *app=weak;
+        return app && generation==app.generation && [app selectionTarget:NULL]==kAXErrorSuccess;
+    };
+    strip.complete=^(NSString *sentence) {
+        Controller *app=weak;
+        if (!app.strip || generation!=app.generation) return;
+        [app.strip dismiss];
+        app.strip=nil;
+        if (sentence) [app deliver:sentence to:app.target pid:app.pid];
+        else [app remember:text];
+        [app refresh];
+    };
+    [strip showAt:anchor];
 }
 - (void)remember:(NSString *)text {
     [self.history insertObject:text atIndex:0];
     if (self.history.count > 20) [self.history removeLastObject];
 }
-- (AXError)insertText:(NSString *)text into:(id)target pid:(pid_t)pid {
+- (AXError)checkTarget:(id)target pid:(pid_t)pid {
     if (!target) return kAXErrorInvalidUIElement;
     id now = nil;
     AXError error = focusedInput(&now);
@@ -406,12 +449,19 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     if (error != kAXErrorSuccess) return error;
     if (owner != pid || owner != NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier)
         return kAXErrorInvalidUIElement;
-    return AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute, (__bridge CFStringRef)text);
+    return kAXErrorSuccess;
+}
+- (AXError)insertText:(NSString *)text into:(id)target pid:(pid_t)pid {
+    AXError error=[self checkTarget:target pid:pid];
+    if (error!=kAXErrorSuccess) return error;
+    return AXUIElementSetAttributeValue((__bridge AXUIElementRef)target,kAXSelectedTextAttribute,(__bridge CFStringRef)text);
 }
 - (void)deliver:(NSString *)text to:(id)target pid:(pid_t)pid {
     [self remember:text];
     AXError error = [self hasTextInputPermission] ? [self insertText:text into:target pid:pid] : kAXErrorAPIDisabled;
-    if (error == kAXErrorSuccess) return;
+    if (error!=kAXErrorSuccess) [self reportInputError:error];
+}
+- (void)reportInputError:(AXError)error {
     // Trust can change during recognition or the AX call, even after the first-run prompt.
     if (error == kAXErrorAPIDisabled || ![self hasTextInputPermission]) {
         [self requestTextInputPermission];
@@ -426,6 +476,11 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
 }
 - (void)cancel:(id)sender {
     self.generation++;
+    if (self.strip) {
+        [self remember:self.strip.original];
+        [self.strip dismiss];
+        self.strip=nil;
+    }
     self.requesting = NO;
     [self.recorder stop];
     restoreOutput(&_lease);

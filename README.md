@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.3/KoeType-1.0.1-beta.3-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a>
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.3/KoeType-1.0.1-build13-development-Apple-Silicon.zip"><img src="docs/readme/mac.svg" width="310" alt="Mac版をダウンロード（Apple Silicon・macOS 14以降・開発版・ZIP）"></a>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.4/KoeType-1.0.1-beta.4-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.4/KoeType-1.0.1-build14-development-Apple-Silicon.zip"><img src="docs/readme/mac.svg" width="310" alt="Mac版をダウンロード（Apple Silicon・macOS 14以降・開発版・ZIP）"></a>
 </p>
 
 <p align="center">

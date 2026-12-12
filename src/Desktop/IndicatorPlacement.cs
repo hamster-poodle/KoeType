@@ -70,7 +70,7 @@ namespace KoeType.Desktop
         }
 
         /// <summary>Runs on the UI Automation thread right after the guard query, on the same focused element.</summary>
-        public static TypingAnchor? Probe(AutomationElement? element, FocusedElementInfo? info, TargetSnapshot target)
+        public static TypingAnchor? Probe(AutomationElement? element, FocusedElementInfo? info, TargetSnapshot target, bool preferCaret = false)
         {
             if (element == null || info == null)
             {
@@ -93,7 +93,7 @@ namespace KoeType.Desktop
 
                 Rectangle? field = ToRectangle(current.BoundingRectangle);
                 Rectangle? caret = null;
-                if ((field == null || !IsSmall(field.Value)) && info.HasTextPattern
+                if ((preferCaret || field == null || !IsSmall(field.Value)) && info.HasTextPattern
                     && element.TryGetCurrentPattern(TextPattern.Pattern, out object pattern) && pattern is TextPattern text)
                 {
                     caret = CaretFromSelection(text);
@@ -125,7 +125,7 @@ namespace KoeType.Desktop
         }
 
         /// <summary>Picks the anchor rectangle (already clipped to the visible part of the target window), or null.</summary>
-        public static Rectangle? Choose(TypingAnchor win32, TypingAnchor? uia, TargetSnapshot target)
+        public static Rectangle? Choose(TypingAnchor win32, TypingAnchor? uia, TargetSnapshot target, bool preferCaret = false)
         {
             if (win32.Excluded || uia?.Excluded == true)
                 return null;
@@ -145,6 +145,7 @@ namespace KoeType.Desktop
                 caret = null;
             }
 
+            if (preferCaret && caret.HasValue) return caret;
             if (field is Rectangle small && IsSmall(small))
             {
                 return small;

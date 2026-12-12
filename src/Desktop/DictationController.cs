@@ -42,7 +42,7 @@ namespace KoeType.Desktop
         private readonly ResultHistory history;
         internal CorrectionDictionary Dictionary { get; }
         private readonly Task<SpellingModel?> spelling;
-        private Task<int[]?>? pendingChoice;
+        private Task<int[][]?>? pendingChoice;
         private readonly Func<DesktopSettings> settings;
         private readonly System.Windows.Forms.Timer holdTimer;
         private readonly SynchronizationContext? ui = SynchronizationContext.Current;
@@ -405,13 +405,18 @@ namespace KoeType.Desktop
                     insertCancellation = cancellation;
                     try
                     {
-                        text = await ChooseSpellingAsync(text, cancellation.Token).ConfigureAwait(true);
+                        var decision = await ChooseSpellingAsync(text, state.Target, startFocus, cancellation.Token).ConfigureAwait(true);
                         if (disposed || cancellation.IsCancellationRequested)
                         {
                             outcome = InsertOutcome.Failed("取り消したため、入力していません。");
                         }
+                        else if (decision.Failure != null)
+                        {
+                            outcome = decision.Failure;
+                        }
                         else
                         {
+                            text = decision.Text;
                             if (result.Text != text)
                             {
                                 result.Text = text;
@@ -450,13 +455,14 @@ namespace KoeType.Desktop
             }
         }
 
-        /// <summary>Only this recording's result can reach insertion, and only within the inference budget.</summary>
-        internal async Task<string> ChooseSpellingAsync(string text, CancellationToken cancellation)
+        // The inference deadline does not run while the user is choosing a close spelling.
+        internal async Task<(string Text, InsertOutcome? Failure)> ChooseSpellingAsync(string text, TargetSnapshot target,
+            Task<FocusedElementInfo?> startFocus, CancellationToken cancellation)
         {
             if (!spelling.IsCompletedSuccessfully || spelling.Result is not { } model ||
-                pendingChoice?.IsCompleted == false || cancellation.IsCancellationRequested) return text;
+                pendingChoice?.IsCompleted == false || cancellation.IsCancellationRequested) return (text, null);
             var slots = Dictionary.FindMatches(text);
-            if (slots.Count == 0) return text;
+            if (slots.Count == 0) return (text, null);
 
             var choice = pendingChoice = Task.Run(() =>
             {
@@ -464,8 +470,28 @@ namespace KoeType.Desktop
                 catch (Exception ex) { DesktopLog.Error("表記の選択", ex); return null; }
             });
             var completed = await Task.WhenAny(choice, Task.Delay(250, cancellation)).ConfigureAwait(true);
-            return completed == choice && !cancellation.IsCancellationRequested
-                ? CorrectionDictionary.Compose(text, slots, choice.Result) : text;
+            if (completed != choice || cancellation.IsCancellationRequested || choice.Result is not { } ranks)
+                return (text, null);
+            var picks = ranks.Select(r => r[0]).ToArray();
+            if (ranks.Any(r => r.Length > 1))
+            {
+                HideMark();
+                var original = await startFocus;
+                var anchor = new TaskCompletionSource<TypingAnchor?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var focus = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(700),
+                    (element, info) => anchor.TrySetResult(IndicatorPlacement.Probe(element, info, target, preferCaret: true)));
+                var now = TargetSnapshot.Capture();
+                var failure = TargetGuard.Check(target, original, now, focus);
+                if (failure != null || cancellation.IsCancellationRequested) return (text, failure);
+                var win32 = IndicatorPlacement.FromWin32(now);
+                if (win32.Caret == null && !anchor.Task.IsCompleted)
+                    await Task.WhenAny(anchor.Task, Task.Delay(75, cancellation));
+                var position = IndicatorPlacement.Choose(win32, anchor.Task.IsCompletedSuccessfully ? anchor.Task.Result : null, target, preferCaret: true);
+                using var strip = new SpellingStrip(text, slots, ranks, picks, target, position, focus);
+                failure = await strip.PromptAsync(cancellation);
+                if (failure != null) return (text, failure);
+            }
+            return (CorrectionDictionary.Compose(text, slots, picks), null);
         }
 
         private void EndSession(string? notice = null, Exception? failure = null)

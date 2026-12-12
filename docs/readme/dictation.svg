@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="450" height="100" viewBox="0 0 450 100" role="img">
+  <title>録音キーを押す、話す、もう一度押すと入力</title>
+  <style>
+    .ink { fill: #302923 }
+    @media (prefers-color-scheme: dark) { .ink { fill: #fff7e9 } }
+  </style>
+  <g stroke="#b9836d" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M111 35h62m102 0h61" stroke-dasharray="1 6"/>
+    <path d="m169 31 4 4-4 4m163-8 4 4-4 4"/>
+  </g>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <rect x="44" y="21" width="58" height="34" rx="8" stroke="#796854" stroke-width="1.6" fill="#ded1bd"/>
+    <rect x="44" y="17" width="58" height="32" rx="8" stroke="#796854" stroke-width="1.6" fill="#fffaf0"/>
+    <path d="M73 8v18m-6-6 6 6 6-6" fill="none" stroke="#cc4937" stroke-width="3.4"/>
+    <path d="M61 38h24" stroke="#b8a48b" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(190.5 15.5) scale(1.5)">
+    <rect width="46" height="26" rx="7" fill="#282d34" stroke="#7c8086" stroke-width=".7"/>
+    <circle cx="10.5" cy="13" r="6.7" fill="#ff5363" fill-opacity=".3" stroke="#ff8f9a" stroke-opacity=".65"/>
+    <circle cx="10.5" cy="13" r="4" fill="#ff686e"/>
+    <rect x="25.75" y="4" width="7" height="11" rx="3.5" fill="#fff"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M28 7.7h2.5M28 10.2h2.5" stroke="#373d45" stroke-width="1.1"/>
+      <path d="M24.25 10.5V13a5 5 0 0 0 10 0v-2.5M29.25 18v3m-3 0h6" stroke="#fff" stroke-width="1.75"/>
+      <path d="M36.5 8.4q2.8 3.6 0 7.2M39.5 6.5q5 5.5 0 11" stroke="#fff6eb" stroke-width="1.4"/>
+    </g>
+  </g>
+  <rect x="348" y="16" width="58" height="38" rx="7" fill="#fffaf0" stroke="#796854" stroke-width="1.6"/>
+  <text x="356" y="43" fill="#302923" font-family="Georgia, serif" font-size="24">Aa</text>
+  <path d="M393 24v22" stroke="#cc4937" stroke-width="2.8" stroke-linecap="round"/>
+  <g class="ink" font-family="'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif" font-size="18" font-weight="600" text-anchor="middle">
+    <text x="73" y="86">録音キーを押す</text>
+    <text x="225" y="86">話す</text>
+    <text x="377" y="86">もう一度押す</text>
+  </g>
+</svg>

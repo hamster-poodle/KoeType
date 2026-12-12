@@ -115,7 +115,14 @@ if (!$AssetsOnly) {
             Copy-Item -LiteralPath $notice -Destination (Join-Path $licenses "$pack-THIRD-PARTY-NOTICES.txt")
         }
     }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $app
+    foreach ($guide in 'README.md','GUIDE.md') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $guide) -Destination $app
+    }
+    $illustrations = Join-Path $app 'docs\readme'
+    [void](New-Item -ItemType Directory -Force -Path $illustrations)
+    foreach ($image in 'koetype.svg','windows.svg','mac.svg','dictation.svg') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "docs\readme\$image") -Destination $illustrations
+    }
     Move-Item -LiteralPath (Join-Path $licenses 'THIRD_PARTY.md') -Destination $app
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $app
     Add-Type -AssemblyName System.IO.Compression.FileSystem

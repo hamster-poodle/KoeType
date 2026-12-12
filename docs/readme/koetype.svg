@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="500" height="80" viewBox="0 0 500 80" role="img">
+  <title>KoeType</title>
+  <style>
+    .ink { fill: #251f1b }
+    @media (prefers-color-scheme: dark) { .ink { fill: #fff7e9 } }
+  </style>
+  <defs>
+    <linearGradient id="voice" x1="0" x2="1" y1="0" y2="0">
+      <stop stop-color="#db795a" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#cd4936"/>
+    </linearGradient>
+    <path id="wave" d="M6 39v2 M14 37v6 M22 35v10 M30 30v20 M38 36v8 M46 32v16 M54 23v34 M62 17v46 M70 26v28 M78 33v14 M86 30v20 M94 37v6"
+          fill="none" stroke="url(#voice)" stroke-width="4" stroke-linecap="round"/>
+  </defs>
+  <use xlink:href="#wave"/>
+  <use xlink:href="#wave" transform="translate(500 0) scale(-1 1)"/>
+  <g transform="translate(112 8) scale(2)">
+    <rect x="2" y="3" width="28" height="26" rx="7" fill="#1e1a16" stroke="#fbf8f2" stroke-width=".7"/>
+    <rect x="4.5" y="5" width="23" height="19.5" rx="5" fill="#fbf8f2"/>
+    <rect x="13" y="8.5" width="6" height="9" rx="3" fill="#1e1a16"/>
+    <path d="M10.5 14v.5a5.5 5.5 0 0 0 11 0V14M16 20v2.2" fill="none" stroke="#1e1a16" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="23.5" cy="9.5" r="2.2" fill="#c2402f"/>
+  </g>
+  <text class="ink" x="281" y="54" text-anchor="middle" font-family="Georgia, 'Palatino Linotype', serif" font-weight="bold" font-size="46" letter-spacing="-1.6">KoeType</text>
+</svg>

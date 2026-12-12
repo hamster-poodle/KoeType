@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="310" height="80" viewBox="0 0 310 80" role="img">
+  <title>Windows版をダウンロード（x64・ベータ版）</title>
+  <defs>
+    <linearGradient id="key" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#126dcc"/>
+      <stop offset="1" stop-color="#0958b4"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="302" height="72" rx="14" fill="#093e89"/>
+  <rect x="4" y="4" width="302" height="69" rx="14" fill="url(#key)"/>
+  <rect x="4.5" y="4.5" width="301" height="68" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".18"/>
+  <g fill="#fff" font-family="'Segoe UI', 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif">
+    <path d="M22 26h12v12H22z M36 26h12v12H36z M22 40h12v12H22z M36 40h12v12H36z"/>
+    <text x="62" y="35" font-size="16" font-weight="700" letter-spacing=".3">Windows版をダウンロード</text>
+    <text x="62" y="55" font-size="12.5" font-weight="500" fill="#e3f2ff">x64  ·  ベータ版</text>
+  </g>
+  <path d="M279 29v13m-5-5 5 5 5-5m-14 6v3q0 2 2 2h14q2 0 2-2v-3" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" fill="none"/>
+</svg>

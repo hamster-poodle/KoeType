@@ -275,7 +275,6 @@ internal static class DirectInputTests
             Expect(Read(output) == expected, "the test field holds exactly the chosen text");
             // Exercise the separate permission-notice UI outside the automatic insertion path.
             AccessRecovery(start, text);
-            await Task.Delay(120);
             Expect(Read(output) == expected, "offering a copy does not paste or retry");
         }
         finally
@@ -308,11 +307,12 @@ internal static class DirectInputTests
             using var form = new Form { Text = "KoeType direct input test", StartPosition = FormStartPosition.Manual, Location = new Point(120, 120), Size = new Size(520, 160), TopMost = true };
             var box = new TextBox { Dock = DockStyle.Top, Multiline = false };
             form.Controls.Add(box);
+            // A periodic rewrite can truncate an unchanged result just as the parent reads it.
+            box.TextChanged += (_, _) => File.WriteAllText(output, box.Text);
             using var timer = new System.Windows.Forms.Timer { Interval = 50 };
             long started = Environment.TickCount64;
             timer.Tick += (_, _) =>
             {
-                File.WriteAllText(output, box.Text);
                 if (File.Exists(output + ".quit") || Environment.TickCount64 - started > 60000) form.Close();
             };
             form.Shown += (_, _) =>

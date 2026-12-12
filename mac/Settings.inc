@@ -71,7 +71,8 @@
     return @{@"section":self.section?:@"settings",@"keyLabel":self.keyLabel?:@"⌃⌥Space",
              @"mode":[p stringForKey:@"mode"],@"speech":speech,@"display":[self displayLanguage],
              @"mute":@([p boolForKey:@"mute"]),@"startup":@(status==SMAppServiceStatusEnabled),
-             @"history":[self.history copy],@"groups":storedGroups(p),@"review":self.review?:NSNull.null};
+             @"history":[self.history copy],@"groups":storedGroups(p),@"review":self.review?:NSNull.null,
+             @"reviewId":@(self.review ? self.generation : 0)};
 }
 - (void)sendState {
     if (!self.ready || !self.panel.visible) return;
@@ -92,10 +93,7 @@
         NSUInteger n=0;
         for (NSDictionary *s in self.review) {
             if (!s[@"options"]) continue;
-            id c=choices[n++];
-            if (![c isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)c)==CFBooleanGetTypeID() ||
-                [c doubleValue]!=[c integerValue] || [c integerValue]<0 ||
-                [c integerValue]>=(NSInteger)[s[@"options"] count]) { [self sendState];return; }
+            if (!validChoice(choices[n++],s[@"options"])) { [self sendState];return; }
         }
         [self commitReview:choices];
     } else if ([action isEqual:@"cancelReview"]) {

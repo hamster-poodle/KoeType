@@ -67,7 +67,9 @@ public sealed class SpellingModel : IDisposable
     static bool Word(char c) => c == '_' || char.IsLetterOrDigit(c) &&
         !(c is >= '\u3040' and <= '\u30ff' or >= '\u3400' and <= '\u9fff' or >= '\uac00' and <= '\ud7af');
 
-    public int[]? Choose(string text, IReadOnlyList<Slot> slots)
+    // No result means manual review of the whole utterance. A null entry leaves
+    // just that occurrence open, without losing the decisions on either side.
+    public int?[]? Choose(string text, IReadOnlyList<Slot> slots)
     {
         if (slots.Count is 0 or > 16 || text.Length > 2048) return null;
         int cursor = 0, context = 0;
@@ -84,8 +86,7 @@ public sealed class SpellingModel : IDisposable
         }
         context += text[cursor..].Count(char.IsLetterOrDigit);
         if (context < 10) return null;
-        var ranked = Rank(text, slots);
-        return ranked != null && ranked.All(r => r.Gap >= 3) ? ranked.Select(r => r.Index).ToArray() : null;
+        return Rank(text, slots)?.Select(r => r.Gap >= 3 ? r.Index : (int?)null).ToArray();
     }
 
     record Option(int Position, int[] Tokens);

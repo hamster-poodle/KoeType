@@ -71,7 +71,8 @@ function render(){
  if(id===state.section)b.setAttribute('aria-current','page');nav.append(b)}
  $('h1').textContent=t(sections[state.section]);document.title=$('h1').textContent+' — KoeType';$('#view').replaceChildren();$('#status').textContent='';
  ({settings,history:historyView,dictionary,review}[state.section])()
- ;(focus?document.getElementById(focus):sectionFocus?document.querySelector(`[data-section="${sectionFocus}"]`):null)?.focus({preventScroll:true})
+ if(state.section==='review')return; // review() focuses the active unresolved word.
+ (focus?document.getElementById(focus):sectionFocus?document.querySelector(`[data-section="${sectionFocus}"]`):null)?.focus({preventScroll:true})
 }
 window.renderState=s=>{const next={...defaults,...s};if(!Object.hasOwn(sections,next.section)||(next.section==='review')!==Array.isArray(next.review))next.section='settings';
  if(JSON.stringify(next)===JSON.stringify(state)){
@@ -151,7 +152,7 @@ function correct(index,text,span){
 // Each match keeps the recognized spelling until another of its group is chosen; Space cycles, Enter inserts.
 let reviewKey='',picks=[],active=0,toggle=()=>{},move=()=>{};
 function review(){
- const key=JSON.stringify(state.review);if(key!==reviewKey){reviewKey=key;picks=state.review.filter(s=>s.options).map(s=>s.options.indexOf(s.text));active=0}
+ const key=JSON.stringify([state.reviewId,state.review]);if(key!==reviewKey){reviewKey=key;picks=state.review.filter(s=>s.options).map(s=>s.options.indexOf(s.text));active=0}
  const c=card('pad'),p=el('p',undefined,'sentence'),group=el('div',undefined,'choices'),occ=[];p.dir='auto';
  for(const s of state.review){if(!s.options){p.append(s.text);continue}
  const i=occ.length,b=btn('',()=>{active=i;toggle()},'occ');b.id='occ-'+i;b.dir='auto';b.onfocus=()=>{if(active!==i){active=i;sync()}};occ.push({b,s});p.append(b)}

@@ -63,6 +63,7 @@ static NSArray<NSString *> *speechLanguages(void) {
 @property OutputLease lease;
 @property EventHotKeyRef escape;
 @property(strong) NSArray<NSDictionary *> *review;
+@property(copy) NSString *reviewOriginal;
 @property(copy) NSString *reviewReturn;
 - (void)keyEvent:(BOOL)pressed;
 - (void)cancel:(id)sender;
@@ -352,9 +353,9 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
     NSArray *segments = ruleSegments(text, storedGroups(NSUserDefaults.standardUserDefaults));
     if (!suggestionCount(segments)) { [self deliver:text to:self.target pid:self.pid]; return; }
     NSTask *task = self.speller;
-    if (!self.spellingReady || !task.running) { [self reviewSegments:segments]; return; }
+    if (!self.spellingReady || !task.running) { [self reviewSegments:segments original:text]; return; }
     NSMutableData *request = [[NSJSONSerialization dataWithJSONObject:segments options:0 error:nil] mutableCopy];
-    if (!request || request.length > 32768) { [self reviewSegments:segments]; return; }
+    if (!request || request.length > 32768) { [self reviewSegments:segments original:text]; return; }
     [request appendBytes:"\n" length:1];
     self.worker = task;
     NSUInteger generation = self.generation;
@@ -367,9 +368,9 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
             if (task.running) [task terminate];
             [self startSpeller];
         }
-        if (choices.count == suggestionCount(segments))
-            [self deliver:chosenText(segments, choices) to:self.target pid:self.pid];
-        else [self reviewSegments:segments];
+        NSArray *resolved = applyDecisions(segments, choices);
+        if (suggestionCount(resolved)) [self reviewSegments:resolved original:text];
+        else [self deliver:chosenText(resolved, @[]) to:self.target pid:self.pid];
         [self refresh];
     };
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ finish(nil); });
@@ -389,14 +390,16 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
         dispatch_async(dispatch_get_main_queue(), ^{ finish([choices isKindOfClass:NSArray.class] ? choices : nil); });
     });
 }
-- (void)reviewSegments:(NSArray *)segments {
+- (void)reviewSegments:(NSArray *)segments original:(NSString *)text {
     self.reviewReturn = self.panel.visible ? self.section : nil;
+    self.reviewOriginal = text;
     self.review = segments;
     [self showPage:@"review"];
     [self refresh];
 }
 - (void)endReview {
     self.review = nil;
+    self.reviewOriginal = nil;
     self.section = self.reviewReturn ?: @"settings";
     self.reviewReturn = nil;
     [self.panel orderOut:nil];
@@ -474,7 +477,7 @@ static OSStatus shortcut(EventHandlerCallRef next, EventRef event, void *data) {
 - (void)cancel:(id)sender {
     if (self.review) {
         // Nothing is inserted; the recognized text stays in the history.
-        [self remember:chosenText(self.review, @[])];
+        [self remember:self.reviewOriginal ?: chosenText(self.review, @[])];
         [self endReview];
     }
     self.generation++;

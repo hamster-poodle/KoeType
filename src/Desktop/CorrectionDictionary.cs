@@ -230,6 +230,28 @@ namespace KoeType.Desktop
             return -1;
         }
 
+        /// <summary>Apply confident spellings once. Rebase the remaining matches without matching the new text again.</summary>
+        public static (string Text, IReadOnlyList<DictionaryMatch> Pending) ApplyDecisions(
+            string original, IReadOnlyList<DictionaryMatch> matches, IReadOnlyList<int?> decisions)
+        {
+            if (matches.Count != decisions.Count) return (original, matches);
+            var pending = new List<DictionaryMatch>();
+            var choices = new int[matches.Count];
+            int shift = 0;
+            for (int i = 0; i < matches.Count; i++)
+            {
+                DictionaryMatch match = matches[i];
+                if (decisions[i] is int pick)
+                {
+                    if ((uint)pick >= (uint)match.Candidates.Count) return (original, matches);
+                    choices[i] = pick;
+                    shift += match.Candidates[pick].Length - match.Source.Length;
+                }
+                else pending.Add(match with { Start = match.Start + shift });
+            }
+            return (Compose(original, matches, choices), pending);
+        }
+
         /// <summary>The original text with each match spelled as its chosen candidate (0 = as recognised).</summary>
         public static string Compose(string original, IReadOnlyList<DictionaryMatch> matches, IReadOnlyList<int> choices)
         {

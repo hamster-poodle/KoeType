@@ -234,6 +234,21 @@ internal static class CandidatePickerTests
         try { _ = session.Result; } catch (InvalidOperationException) { threw = true; }
         Expect(threw, "no text exists before every match is chosen");
         Expect(session.Confirm() && session.Done && session.Result == "旧仕様と給仕様", "Enter alone keeps the recognised spelling");
+
+        const string mixed = "😀吸収と給仕様、給仕様と吸収";
+        var all = new[] { matches[0] with { Start = 2 }, matches[1] with { Start = 5 },
+                          matches[1] with { Start = 9 }, matches[0] with { Start = 13 } };
+        var (preview, pending) = CorrectionDictionary.ApplyDecisions(mixed, all, new int?[] { 2, null, 2, null });
+        var partial = new CandidateSession(preview, pending);
+        Expect(pending.Count == 2 && partial.Preview() == ("😀旧仕様と", "給仕様", "、吸収と吸収"),
+            "a longer automatic spelling shifts the next unresolved word");
+        partial.Next();
+        partial.Confirm();
+        Expect(partial.Preview() == ("😀旧仕様と旧仕様、吸収と", "吸収", ""), "a shorter automatic spelling shifts it back");
+        partial.Next();
+        partial.ApplyToSameWord();
+        Expect(partial.Confirm() && partial.Result == "😀旧仕様と旧仕様、吸収と給仕様",
+            "applying a manual choice to repeats leaves resolved occurrences alone");
     }
 
     /// <summary>The group the typing test chooses from. The History page itself is covered by tests/words-review.</summary>

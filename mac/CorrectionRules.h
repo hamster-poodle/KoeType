@@ -66,6 +66,26 @@ static NSUInteger suggestionCount(NSArray<NSDictionary *> *segments) {
     for (NSDictionary *s in segments) if (s[@"options"]) n++;
     return n;
 }
+static BOOL validChoice(id pick, NSArray *options) {
+    return [pick isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)pick)!=CFBooleanGetTypeID() &&
+           [pick doubleValue]==[pick integerValue] && [pick integerValue]>=0 && [pick unsignedIntegerValue]<options.count;
+}
+// Each non-null model decision fixes one registered spelling. Never rescan
+// that spelling: only still-unresolved segments retain their options.
+static NSArray<NSDictionary *> *applyDecisions(NSArray<NSDictionary *> *segments, NSArray *choices) {
+    if (!choices.count || choices.count!=suggestionCount(segments)) return segments;
+    NSMutableArray *out=[segments mutableCopy];
+    NSUInteger n=0;
+    for (NSUInteger i=0; i<segments.count; i++) {
+        NSArray *options=segments[i][@"options"];
+        if (!options) continue;
+        id pick=choices[n++];
+        if (pick==NSNull.null) continue;
+        if (!validChoice(pick,options)) return segments;
+        out[i]=@{@"text":options[[pick unsignedIntegerValue]]};
+    }
+    return out;
+}
 // choices[i] is the index in the i-th match's group; anything else keeps the recognized spelling.
 static NSString *chosenText(NSArray<NSDictionary *> *segments, NSArray *choices) {
     NSMutableString *out = [NSMutableString string];

@@ -46,7 +46,7 @@ namespace KoeType.Desktop
             try { return new SpellingModel(System.IO.Path.Combine(AppContext.BaseDirectory, "models")); }
             catch (Exception ex) { DesktopLog.Error("表記モデルの読み込み", ex); return null; }
         });
-        private Task<int[]?>? pendingChoice;
+        private Task<int?[]?>? pendingChoice;
         private readonly Func<DesktopSettings> settings;
         private readonly System.Windows.Forms.Timer holdTimer;
         private readonly SynchronizationContext? ui = SynchronizationContext.Current;
@@ -451,7 +451,7 @@ namespace KoeType.Desktop
         }
 
         /// <summary>
-        /// Auto-commit only a complete, confident set of registered choices.
+        /// Ask only about unresolved occurrences. Insert once, after the entire utterance is ready.
         /// Without a match, or without a target that could receive the text, the text goes on unchanged.
         /// </summary>
         private async Task<CandidateChoice> ChooseSpellingAsync(string text, MarkState state, CancellationToken cancellation)
@@ -463,16 +463,20 @@ namespace KoeType.Desktop
             if (spelling.IsCompletedSuccessfully && spelling.Result is { } model && pendingChoice?.IsCompleted != false)
             {
                 var slots = matches.Select(m => new Slot(m.Start, m.Source, m.Candidates)).ToArray();
+                string recognized = text;
                 pendingChoice = Task.Run(() =>
                 {
-                    try { return model.Choose(text, slots); }
+                    try { return model.Choose(recognized, slots); }
                     catch (Exception ex) { DesktopLog.Error("表記の選択", ex); return null; }
                 });
                 await Task.WhenAny(pendingChoice, Task.Delay(250, cancellation)).ConfigureAwait(true);
                 if (disposed || cancellation.IsCancellationRequested)
                     return new CandidateChoice(null, "取り消したため、入力していません。");
                 if (pendingChoice.IsCompletedSuccessfully && pendingChoice.Result is { } choices)
-                    return new CandidateChoice(CorrectionDictionary.Compose(text, matches, choices), null);
+                {
+                    (text, matches) = CorrectionDictionary.ApplyDecisions(text, matches, choices);
+                    if (matches.Count == 0) return new CandidateChoice(text, null);
+                }
             }
 
             (Rectangle bounds, float scale) = state.GetPlacement();

@@ -97,6 +97,10 @@ int main(void) {
         NSCAssert(suggestionCount(segments)==3 && [segments[2][@"options"] isEqual:wave],@"any member matches its whole group");
         NSCAssert([chosenText(segments,@[]) isEqual:@"吸収と旧仕様、給仕様"],@"recognized spelling is the default");
         NSCAssert([chosenText(segments,@[@2,@0,@1]) isEqual:@"旧仕様と吸収、給仕様"],@"any member can be chosen per occurrence");
+        NSArray *partial=applyDecisions(segments,@[@2,NSNull.null,@0]);
+        NSCAssert(suggestionCount(partial)==1 && [chosenText(partial,@[@1]) isEqual:@"旧仕様と給仕様、吸収"],@"review between different-length replacements");
+        NSCAssert(applyDecisions(segments,@[@2,@YES,@0])==segments && applyDecisions(segments,@[@2])==segments,
+                  @"invalid engine responses keep all original candidates");
         segments=ruleSegments(@"使用書と使用",@[@[@"使用書",@"仕様書"],@[@"使用",@"利用"]]);
         NSCAssert(suggestionCount(segments)==2 && [segments[1][@"text"] isEqual:@"と"],@"longest literal matches");
         NSCAssert([chosenText(segments,@[@1,@1]) isEqual:@"仕様書と利用"],@"no re-matching");
@@ -208,8 +212,29 @@ int main(void) {
             [p cancel:nil];
             spin(^{return p.spellingReady;},[NSDate dateWithTimeIntervalSinceNow:20]);
             NSCAssert(p.spellingReady && !p.review && p.delivered.count==3,@"cancellation leaked a late result");
+            saveGroups(defaults,@[@[@"使用",@"仕様"],@[@"橋",@"箸"]]);
+            NSString *mixed=@"新製品の使用書をよく読んでから使用してください。あとは橋と箸です。";
+            deadline=[NSDate dateWithTimeIntervalSinceNow:5];
+            [p present:mixed];
+            spin(^{return (BOOL)(!p.worker);},deadline);
+            NSCAssert(suggestionCount(p.review)==2 && p.delivered.count==3,@"only uncertain occurrences require review: %@",p.review);
+            run(p,@"const occ=[...document.querySelectorAll('.sentence .occ')];"
+                  "if(occ.length!==2||occ[0].textContent!=='橋'||occ[1].textContent!=='箸'||"
+                  "document.querySelector('.sentence').textContent!=='新製品の仕様書をよく読んでから使用してください。あとは橋と箸です。')"
+                  "throw Error('wrong partial review');occ[1].focus();occ[1].click()",deadline);
+            [p cancel:nil];
+            NSCAssert(!p.review && p.delivered.count==3 && [p.history.firstObject isEqual:mixed],@"cancel preserves unmodified recognition");
+            [p present:mixed];
+            spin(^{return (BOOL)(!p.worker);},deadline);
+            run(p,@"const occ=[...document.querySelectorAll('.sentence .occ')];"
+                  "if(document.activeElement!==occ[0]||occ[1].textContent!=='箸')throw Error('stale review');"
+                  "const key=k=>document.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));"
+                  "key(' ');key('ArrowRight');key(' ');key('Enter')",deadline);
+            spin(^{return (BOOL)(p.delivered.count==4);},deadline);
+            NSCAssert(!p.review && p.delivered.count==4 && [p.delivered.lastObject isEqual:@"新製品の仕様書をよく読んでから使用してください。あとは箸と橋です。"],
+                      @"automatic plus manual decisions delivered together once");
             [p.speller terminate];
-            puts("PASS: packaged mmBERT, contextual choice, manual fallback, cancellation and restart");
+            puts("PASS: packaged mmBERT, contextual choice, partial review, manual fallback, cancellation, restart and repeat");
         }
         puts("PASS: input permission recovery, target failures, tap/hold, repeat suppression, WK renderer, settings bridge, Cohere speech list, history correction, "
              "equal spelling groups (merge, edit, legacy pairs both ways), no-match fast path, Space cycling per occurrence, "

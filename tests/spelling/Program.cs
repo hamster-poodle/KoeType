@@ -76,5 +76,29 @@ try
     if (ranked is not [{ Length: 3 }] || !ranked[0].Order().SequenceEqual([0,1,2]))
         throw new Exception("Close words should offer the entire registered group.");
     Console.WriteLine("PASS: ranked close calls, direct decisions, short text, mixed lengths, word boundaries, no match, length limit");
+
+    void Name(string[] group, string text, string expected)
+    {
+        var slots = new SpellingIndex([group]).FindMatches(text);
+        var ranks = model.Choose(text, slots);
+        if (ranks == null || ranks.Any(r => r.Length != 1) ||
+            CorrectionDictionary.Compose(text, slots, ranks.Select(r => r[0]).ToArray()) != expected)
+            throw new Exception($"Expected automatic {expected} for {text}, got {System.Text.Json.JsonSerializer.Serialize(ranks)}");
+    }
+    string[] names = ["コーデックス", "Codex"];
+    Name(names, "コーデックスすごい。", "Codexすごい。");
+    Name(["Codex", "コーデックス"], "コーデックスすごい。", "Codexすごい。");
+    Name(["codex", "コーデックス"], "コーデックスすごい。", "codexすごい。");
+    Name(names, "コーデックスでコードを書いています。", "Codexでコードを書いています。");
+    Name(names, "コーデックスというカタカナ語です。", "コーデックスというカタカナ語です。");
+    Name(names, "中世のコーデックスを図書館で調べた。", "中世のコーデックスを図書館で調べた。");
+    Name(names, "I use Codex to write code.", "I use Codex to write code.");
+    Name(names, "PreCodexとCodexes", "PreCodexとCodexes");
+    Name(["アップル", "Apple"], "アップルパイとアップルジュース", "アップルパイとアップルジュース");
+    Name(["マック", "Mac"], "ビッグマックを食べた。", "ビッグマックを食べた。");
+    Name(["マック", "Mac"], "マックで開発して、マックでポテトを食べた。", "Macで開発して、マックでポテトを食べた。");
+    Name(["スイッチ", "Switch"], "スイッチでゲームをやる。", "Switchでゲームをやる。");
+    Name(["スイッチ", "Switch"], "電気のスイッチを押した。", "電気のスイッチを押した。");
+    Console.WriteLine("PASS: registered names, case, kana references, compound boundaries and independent contexts");
 }
 finally { File.Delete(file); }

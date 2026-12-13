@@ -8,8 +8,6 @@ import tempfile
 import urllib.request
 
 root = Path(__file__).resolve().parents[1]
-out = Path(sys.argv[1]) / 'models'
-out.mkdir(exist_ok=True, parents=True)
 base = 'https://huggingface.co/onnx-community/mmBERT-small-ONNX/resolve/80c30b260b8c60d411beb0255f11bf52d214e483/'
 
 
@@ -61,8 +59,7 @@ def build(directory):
                                                   ['positions_count', 'vocab_ids_count']))
     onnx.checker.check_model(model)
     onnx.save(model, directory / 'mmbert.onnx')
-    tokenizer = json.loads(verified('tokenizer.json',
-        '609d8f4c067cd3950f88594c5a802616cea245823836ef5848ee4fc40aab5b6f'))['model']
+    tokenizer = json.loads(tokenizer_json())['model']
     vocab = tokenizer['vocab']
     chars = [(ord(c), i) for c, i in vocab.items() if len(c) == 1]
     with (directory / 'mmbert.bpe').open('wb') as f:
@@ -77,7 +74,14 @@ def build(directory):
             f.write(struct.pack('<iii', vocab[a], vocab[b], vocab[a+b]))
 
 
-with tempfile.TemporaryDirectory(dir=out) as tmp:
-    build(Path(tmp))
-    for file in Path(tmp).iterdir():
-        file.replace(out / file.name)
+def tokenizer_json():
+    return verified('tokenizer.json', '609d8f4c067cd3950f88594c5a802616cea245823836ef5848ee4fc40aab5b6f')
+
+
+if __name__ == '__main__':
+    out = Path(sys.argv[1]) / 'models'
+    out.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        build(Path(tmp))
+        for file in Path(tmp).iterdir():
+            file.replace(out / file.name)

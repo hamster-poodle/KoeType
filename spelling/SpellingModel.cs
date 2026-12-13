@@ -75,6 +75,13 @@ public sealed class SpellingModel : IDisposable
     static bool Word(char c) => c == '_' || char.IsLetterOrDigit(c) &&
         !(c is >= '\u3040' and <= '\u30ff' or >= '\u3400' and <= '\u9fff' or >= '\uac00' and <= '\ud7af');
 
+    static bool Katakana(char c) => c is >= 'ァ' and <= 'ヺ' or 'ー';
+    static bool LatinName(string s) => s.Any(char.IsAsciiLetter) &&
+        s.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '.' or '_' or '+' or '#');
+
+    static bool NameGroup(Slot slot) =>
+        slot.Candidates.Any(LatinName) && slot.Candidates.Any(c => c.All(Katakana));
+
     public static bool IsKanaUtterance(string text) => JapaneseKana.Applies(text);
 
     public SpellingPlan? RestoreKana(string raw, SpellingIndex dictionary)
@@ -104,7 +111,10 @@ public sealed class SpellingModel : IDisposable
                 text[s.Start..end] != s.Source || s.Candidates.Count is < 2 or > 32 ||
                 !s.Candidates.Contains(s.Source) || s.Candidates.Any(w => w.Length is 0 or > 128)) return null;
             if ((s.Start > 0 && Word(s.Source[0]) && Word(text[s.Start-1])) ||
-                (end < text.Length && Word(s.Source[^1]) && Word(text[end])))
+                (end < text.Length && Word(s.Source[^1]) && Word(text[end])) ||
+                // An alias inside a longer katakana word isn't a separate name.
+                (s.Source.All(Katakana) && s.Candidates.Any(LatinName) &&
+                 (s.Start > 0 && Katakana(text[s.Start-1]) || end < text.Length && Katakana(text[end]))))
                 result[i] = [s.Candidates.Index().First(c => c.Item == s.Source).Index];
             else indices.Add(i);
             cursor = end;
@@ -119,6 +129,24 @@ public sealed class SpellingModel : IDisposable
     }
 
     record Option(int Position, int[] Tokens);
+
+    // In "マックで開発して、マックでポテトを食べた", the other occurrence
+    // can dominate the script prediction. Keep the whole utterance for the
+    // spelling scores, but read the script cue from this clause in the same run.
+    int[]? NameClause(string text, Slot slot, IReadOnlyList<Slot> slots, out int mask)
+    {
+        mask = 0;
+        const string breaks = "。、！？!?,;\r\n";
+        int start = slot.Start, end = slot.Start + slot.Source.Length;
+        while (start > 0 && !breaks.Contains(text[start-1])) start--;
+        while (end < text.Length && !breaks.Contains(text[end])) end++;
+        if (end - start == slot.Source.Length || !slots.Any(other =>
+            (other.Start < start || other.Start >= end) && slot.Candidates.Contains(other.Source))) return null;
+        var left = Encode((" " + text[start..slot.Start].TrimStart()).TrimEnd(' '));
+        var right = Encode(text[(slot.Start+slot.Source.Length)..end] + "。");
+        mask = left.Length + 1;
+        return [2, ..left, 4, ..right, 1];
+    }
 
     double[][]? Evaluate(string text, IReadOnlyList<Slot> slots)
     {
@@ -181,6 +209,24 @@ public sealed class SpellingModel : IDisposable
         }
         int width = rows.Max(r => r.Length);
         if (width > 512 || rows.Count*width > 2048) return null;
+        var nameMasks = new Dictionary<int, int>();
+        if (slots.Any(NameGroup) && text.Any(c => c is >= 'ぁ' and <= 'ゖ' or >= '一' and <= '鿿' || Katakana(c)))
+        {
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (!NameGroup(slots[i])) continue;
+                nameMasks[i] = groups[i].MinBy(o => o.Tokens.Length)!.Position;
+                if (slots.Count > 1 && rows.Count < 24 && positions.Count < 128 &&
+                    NameClause(text, slots[i], slots, out int maskAt) is { } clause &&
+                    clause.Length <= 512 && (rows.Count+1)*Math.Max(width,clause.Length) <= 2048)
+                {
+                    nameMasks[i] = positions.Count;
+                    positions.Add((rows.Count, maskAt));
+                    rows.Add(clause);
+                    width = Math.Max(width, clause.Length);
+                }
+            }
+        }
         var ids = new DenseTensor<long>([rows.Count, width]);
         var mask = new DenseTensor<long>([rows.Count, width]);
         for (int i = 0; i < rows.Count; i++)
@@ -195,6 +241,7 @@ public sealed class SpellingModel : IDisposable
             pool.UnionWith(background);
             pool.UnionWith(rows.SelectMany(r => r));
         }
+        else if (nameMasks.Count != 0) pool.UnionWith(background.Take(NameContext.Weights.Length));
         int[] vocab = pool.Order().ToArray();
         var columns = vocab.Index().ToDictionary(x => x.Item, x => x.Index);
         static DenseTensor<long> Vector(IEnumerable<int> values)
@@ -223,7 +270,22 @@ public sealed class SpellingModel : IDisposable
             }
         double Score(Option o) => o.Tokens.Select((t,j) =>
             (double)scores[(o.Position+j)*vocab.Length+columns[t]]).Average();
-        return groups.Select(group => group.Select(Score).ToArray()).ToArray();
+        var values = groups.Select(group => group.Select(Score).ToArray()).ToArray();
+        foreach (var (i, position) in nameMasks)
+        {
+            // The background logits encode the context even when both spellings
+            // are rare. Only the user's own group can contribute output text.
+            var weights = NameContext.Weights;
+            double context = NameContext.Bias;
+            for (int k = 0; k < weights.Length; k++)
+                context += weights[k] * scores[position*vocab.Length + columns[background[k]]];
+            // Calibrated in mean log-score units. The same bounded offset for all
+            // Latin spellings preserves their ranking, including case variants.
+            double adjustment = Math.Clamp(2 + 10 * context, -8, 9);
+            for (int j = 0; j < values[i].Length; j++)
+                if (LatinName(slots[i].Candidates[j])) values[i][j] += adjustment;
+        }
+        return values;
     }
 
     int[][]? Rank(string text, IReadOnlyList<Slot> slots, List<JapaneseKana.Word>? words)

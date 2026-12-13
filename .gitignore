@@ -2,6 +2,7 @@
 /model-lab/
 bin/
 obj/
+__pycache__/
 *.zip
 *.zip.sha256
 *.gguf

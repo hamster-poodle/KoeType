@@ -246,6 +246,11 @@ internal static class DirectInputTests
             "restore kana even without a registered spelling in the sentence");
         Expect(await Decide("使用書") == "仕様書", "short text needs no confirmation");
         Expect(await Decide("会議です。") == "会議です。", "no match");
+        Expect(await Decide("コーデックスすごい。") == "コーデックスすごい。" &&
+            dictionary.TryAddEquivalent("コーデックス", "Codex") &&
+            await Decide("コーデックスすごい。") == "Codexすごい。" &&
+            await Decide("コーデックスというカタカナ語です。") == "コーデックスというカタカナ語です。",
+            "registration enables contextual Latin names without forcing a replacement");
         string large = "使用書" + new string('あ', 2100);
         Expect(await Decide(large) == large, "out-of-budget input is preserved");
         const string raw = "じゃあこの使用書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";

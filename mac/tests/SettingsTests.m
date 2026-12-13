@@ -259,6 +259,18 @@ int main(void) {
             checkDirect(p,@"会議は午後からです。",@"会議は午後からです。");
             checkDirect(p,@"川の上の橋を渡り、店で橋を使ってそばを食べた。",@"川の上の橋を渡り、店で箸を使ってそばを食べた。");
             checkDirect(p,@"その橋を見てください。",@"その橋を見てください。");
+            checkDirect(p,@"コーデックスすごい。",@"コーデックスすごい。");
+            saveGroups(defaults,@[@[@"コーデックス",@"Codex"],@[@"マック",@"Mac"],@[@"Apple",@"アップル"]]);
+            checkDirect(p,@"コーデックスすごい。",@"Codexすごい。");
+            checkDirect(p,@"コーデックスでコードを書いています。",@"Codexでコードを書いています。");
+            checkDirect(p,@"コーデックスというカタカナ語です。",@"コーデックスというカタカナ語です。");
+            checkDirect(p,@"マックでアプリを起動する。",@"Macでアプリを起動する。");
+            checkDirect(p,@"マックでポテトとハンバーガーを食べた。",@"マックでポテトとハンバーガーを食べた。");
+            checkDirect(p,@"アップルパイを食べた。",@"アップルパイを食べた。");
+            saveGroups(defaults,@[@[@"codex",@"コーデックス"]]);
+            checkDirect(p,@"コーデックスすごい。",@"codexすごい。");
+            puts("PASS: registered Latin names, original case, literal katakana and compounds");
+            saveGroups(defaults, @[@[@"橋",@"箸",@"端"]]);
             NSUInteger beforeCancel=p.delivered.count;
             [p present:@"川の上の橋を渡り、店で橋を使ってそばを食べた。"];
             [p cancel:nil];

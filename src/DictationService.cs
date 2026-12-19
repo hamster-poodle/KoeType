@@ -8,7 +8,14 @@ using NAudio.Wave;
 
 namespace KoeType;
 
-internal sealed class DictationService : IDisposable
+internal interface IDictationService
+{
+    IReadOnlySet<string> SpeechLanguages { get; }
+    IReadOnlyList<string> Engines { get; }
+    DictationCapture Start(string? speechLanguage, bool muteOtherSounds);
+}
+
+internal sealed class DictationService : IDictationService, IDisposable
 {
     private readonly object gate = new();
     private readonly string assets = FindAssets();

@@ -1,10 +1,16 @@
 # Build the local Windows x64 application. Nothing is downloaded at app startup.
 [CmdletBinding()]
-param([switch]$AssetsOnly, [switch]$Package, [switch]$Versioned)
+param([switch]$AssetsOnly, [switch]$Package, [switch]$Versioned, [string]$BundleDirectory)
 $ErrorActionPreference = 'Stop'
+if ($BundleDirectory) { $Package = $true }
 if ($Package -and $AssetsOnly) { throw 'Choose either -Package or -AssetsOnly.' }
 $app = Join-Path $PSScriptRoot 'app'
-if ($Package) {
+if ($BundleDirectory) {
+    # The calling bundle build owns this fresh directory, including cleanup.
+    $BundleDirectory = [IO.Path]::GetFullPath($BundleDirectory)
+    New-Item -Type Directory -Path $BundleDirectory | Out-Null
+    $app = Join-Path $BundleDirectory 'app'
+} elseif ($Package) {
     # Never package files left by earlier builds, local tests or the running app.
     $stage = Join-Path ([IO.Path]::GetTempPath()) ('KoeType-' + [guid]::NewGuid().ToString('N'))
     $app = Join-Path $stage 'KoeType'
@@ -13,6 +19,15 @@ try {
 $models = Join-Path $app 'models'
 $native = Join-Path $app 'native'
 [void](New-Item -ItemType Directory -Force -Path $models)
+
+function Use-CachedAsset([string]$Path) {
+    if (!$Package -or (Test-Path -LiteralPath $Path)) { return }
+    $cached = Join-Path "$PSScriptRoot\app" ([IO.Path]::GetRelativePath($app, $Path))
+    if (!(Test-Path -LiteralPath $cached -PathType Leaf)) { return }
+    if ([IO.Path]::GetPathRoot($cached) -eq [IO.Path]::GetPathRoot($Path)) {
+        New-Item -ItemType HardLink -Path $Path -Target $cached | Out-Null
+    } else { Copy-Item -LiteralPath $cached -Destination $Path }
+}
 
 function Get-VerifiedFile([string]$Url, [string]$Path, [string]$Sha256) {
     if (Test-Path -LiteralPath $Path -PathType Leaf) {
@@ -82,27 +97,24 @@ if ($contract.version -ne '0.6.0' -or $contract.header_hash -ne 'bbf5386cbd96513
 $licenses = Join-Path $app 'licenses'
 [void](New-Item -ItemType Directory -Force -Path $licenses)
 foreach ($asset in Import-Csv -LiteralPath (Join-Path $PSScriptRoot 'models.csv')) {
+    if ($BundleDirectory -and $asset.path -eq 'licenses/mmBERT-MIT.txt') { continue }
     $target = Join-Path $app $asset.path
-    $cached = Join-Path (Join-Path $PSScriptRoot 'app') $asset.path
-    if ($Package -and (Test-Path -LiteralPath $cached -PathType Leaf)) {
-        Copy-Item -LiteralPath $cached -Destination $target
-    }
+    Use-CachedAsset $target
     Get-VerifiedFile $asset.url $target $asset.sha256
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'THIRD_PARTY.md') -Destination $licenses
-$spelling = @{
-    'mmbert.bpe' = '5d1c4cd3e6af9e25397c394db2d8349f7bd80fd3bc0b5d76faca1f375f7b0d99'
-    'mmbert.onnx' = '4b1a314180b1077de39b0823b5557a1ea0f284c8eaa5d762d53036ade17f08fe'
-}
-foreach ($name in $spelling.Keys) {
-    $file = Join-Path $models $name
-    $cache = Join-Path $PSScriptRoot "app/models/$name"
-    if ($Package -and (Test-Path $cache)) { Copy-Item $cache $file }
-    if (!(Test-Path $file)) {
-        & python (Join-Path $PSScriptRoot 'spelling/prepare.py') $app
-        if ($LASTEXITCODE) { throw 'mmBERT preparation failed.' }
+# In a bundle, HamType has already verified and staged these files and their license.
+if (!$BundleDirectory) {
+    $spelling = Get-Content -Raw -LiteralPath "$PSScriptRoot\spelling\assets.json" | ConvertFrom-Json -AsHashtable
+    foreach ($name in $spelling.Keys) {
+        $file = Join-Path $models $name
+        Use-CachedAsset $file
+        if (!(Test-Path $file)) {
+            & python (Join-Path $PSScriptRoot 'spelling/prepare.py') $app
+            if ($LASTEXITCODE) { throw 'mmBERT preparation failed.' }
+        }
+        if ((Get-FileHash $file).Hash -ne $spelling[$name]) { throw "Invalid spelling asset: $name" }
     }
-    if ((Get-FileHash $file).Hash -ne $spelling[$name]) { throw "Invalid spelling asset: $name" }
 }
 $kana = @{
     'models/kana.bin' = 'ca71d7f1b35fda3da106f002a340891db4a201b5c71e41a5bd62bfd0c29bedad'
@@ -110,21 +122,21 @@ $kana = @{
 }
 foreach ($name in $kana.Keys) {
     $file = Join-Path $app $name
-    $cache = Join-Path $PSScriptRoot "app/$name"
-    if ($Package -and !(Test-Path $file) -and (Test-Path $cache)) { Copy-Item $cache $file }
+    Use-CachedAsset $file
     if (!(Test-Path $file)) {
         & python (Join-Path $PSScriptRoot 'spelling/prepare_kana.py') $app
         if ($LASTEXITCODE) { throw 'Kana dictionary preparation failed.' }
     }
     if ((Get-FileHash $file).Hash -ne $kana[$name]) { throw "Invalid kana asset: $name" }
 }
+Use-CachedAsset (Join-Path $licenses 'NAudio-MIT.txt')
 Get-VerifiedFile 'https://raw.githubusercontent.com/naudio/NAudio/c89fee940ee6f8d7374d18714a6b85d8b7a18ab0/license.txt' (Join-Path $licenses 'NAudio-MIT.txt') '303e01786b271eb464b3f43d18a375f2f17d37bc708a37c2fdf45b289fb5bfaa'
 
 if (!$AssetsOnly) {
     $options = @()
     if ($Package) {
-        $runtime = '10.0.16'
-        $options = @('--self-contained', 'true', "-p:RuntimeFrameworkVersion=$runtime")
+        $options = @('--self-contained', 'true')
+        if ($BundleDirectory) { $options += "-p:PortableLauncherPath=$BundleDirectory\KoeType.exe" }
     }
     & dotnet publish (Join-Path $PSScriptRoot 'src\KoeType.csproj') -c Release -o $app --nologo @options
     if ($LASTEXITCODE) { throw 'KoeType publish failed.' }
@@ -136,15 +148,19 @@ if (!$AssetsOnly) {
     }
     if (!$Package) { Write-Output (Join-Path $app 'KoeType.exe'); return }
 
-    foreach ($pack in 'netcore','windowsdesktop') {
-        $folder = "microsoft.$pack.app.runtime.win-x64/$runtime"
+    $libraries = (Get-Content -LiteralPath "$app\KoeType.deps.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys
+    foreach ($pack in 'netcore','windowsdesktop','tensors') {
+        $id = if ($pack -eq 'tensors') { 'System.Numerics.Tensors' } else { "runtimepack.Microsoft.$pack.App.Runtime.win-x64" }
+        $key = @($libraries -like "$id/*")
+        if ($key.Count -ne 1) { throw "Expected one published $id package" }
+        $folder = ($key[0] -replace '^runtimepack\.','').ToLowerInvariant()
         $path = $assets.packageFolders.PSObject.Properties.Name | ForEach-Object { Join-Path $_ $folder } |
             Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
         if (!$path) { throw "Missing runtime notices: $pack" }
-        $license = if ($pack -eq 'netcore') { 'LICENSE.TXT' } else { 'LICENSE' }
+        $license = if ($pack -eq 'windowsdesktop') { 'LICENSE' } else { 'LICENSE.TXT' }
         Copy-Item -LiteralPath (Join-Path $path $license) -Destination (Join-Path $licenses "$pack-LICENSE.txt")
         $notice = Join-Path $path 'THIRD-PARTY-NOTICES.TXT'
-        if ($pack -eq 'netcore' -or (Test-Path -LiteralPath $notice)) {
+        if ($pack -ne 'windowsdesktop' -or (Test-Path -LiteralPath $notice)) {
             Copy-Item -LiteralPath $notice -Destination (Join-Path $licenses "$pack-THIRD-PARTY-NOTICES.txt")
         }
     }
@@ -158,6 +174,7 @@ if (!$AssetsOnly) {
     }
     Move-Item -LiteralPath (Join-Path $licenses 'THIRD_PARTY.md') -Destination $app
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $app
+    if ($BundleDirectory) { return }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zipName = 'KoeType-Windows-x64.zip'
     if ($Versioned) {
@@ -177,5 +194,5 @@ if (!$AssetsOnly) {
     }
 }
 } finally {
-    if ($Package -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Force -Recurse }
+    if ($Package -and !$BundleDirectory -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Force -Recurse }
 }

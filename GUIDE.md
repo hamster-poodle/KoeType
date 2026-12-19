@@ -11,8 +11,8 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 ## Windows版を使う（x64）
 
 1. [ダウンロード](README.md)でWindows版を選び、ZIPを「すべて展開」でフォルダごと展開します。
-2. 展開した `KoeType` フォルダの `KoeType.exe` を起動します。モデルと.NET 10は同梱済みです。`VCRUNTIME140` や `MSVCP140` が見つからない場合は、Microsoftの [Visual C++ x64 ランタイム](https://aka.ms/vs/17/release/vc_redist.x64.exe) をインストールしてください。
-3. メモ帳の入力欄で **Copilotキー** を押し、話したあとでもう一度押します。キーがない場合は **設定 → 録音キー** で別のキーを選べます。取り消しは **Esc** です。
+2. 展開した `KoeType`（同梱版は `HamType-KoeType`）フォルダの `KoeType.exe` を起動します。モデルと.NET 10は同梱済みです。`VCRUNTIME140` や `MSVCP140` が見つからない場合は、Microsoftの [Visual C++ x64 ランタイム](https://aka.ms/vs/17/release/vc_redist.x64.exe) をインストールしてください。
+3. メモ帳の入力欄で **Copilotキー** を押し、話したあとでもう一度押します。日本語の候補が出たら **Enter** で確定、**Esc** で取り消します。Copilotキーがない場合は **設定 → 録音キー** で別のキーを選べます。
 
 マイクの利用が拒否されたときは、Windowsの「設定 → プライバシーとセキュリティ → マイク」で、デスクトップアプリのマイクアクセスをオンにしてください。Windows版1.0.1 Beta 1以降はこの画面が自動で開きます。許可したらもう一度録音キーを押してください。
 
@@ -20,13 +20,13 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.6-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.7-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
 ## Mac版（Apple Silicon・macOS 14以降）
 
-1. [ダウンロード](README.md)でMac版を選び、ZIPを展開して `KoeType.app` を「アプリケーション」に移して起動します。
+1. Mac開発版をお持ちの方は、ZIPを展開して `KoeType.app` を「アプリケーション」に移して起動します。今回の配布はWindows版のみです。
 2. 初回起動時の案内に従って、マイクと文字入力を許可します。後から変更するには、「システム設定 → プライバシーとセキュリティ」の「マイク」と「アクセシビリティ」でKoeTypeをオンにします。
 3. テキストエディットなどの入力欄で **Control＋Option＋Space** を押して話し、もう一度押して確定します。「取り消す」はメニューにあります。入力欄が変わった場合や挿入に対応しないアプリでは「履歴からコピー」を使えます。
 
@@ -51,8 +51,9 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 ## Windows版の使い方
 
 1. メモ帳やチャットなど、文章を書きたい入力欄にカーソルを置きます。
-2. **録音キー（標準は Copilot キー）** を押して話し、話し終わったらもう一度押します。標準の録音モードでは、押したまま話して離しても確定できます。入力前に取り消すには **Esc** を押します。
-3. 認識した文章がカーソル位置に入ります。送信や確定は自分で行います。
+2. **録音キー（標準は Copilot キー）** を短く押して話します。
+3. 話し終わったら **録音キー** をもう一度押します。標準の録音モードでは、押したまま話して離すこともできます。
+4. 通常はそのまま入力されます。候補が出たときだけ、**Space** で表記を選び、**Enter** で文全体を入力します。そのままでよければ **Enter** だけで構いません。取り消しは **Esc** です。
 
 録音中は赤いランプがゆっくり明滅し、白いマイクが台座の上で左右に揺れます。静かなときは小さく、声が入ると揺れが大きくなり、横の音波も明るくなります。録音を確定してから入力まで約 0.3 秒以上かかるときだけ、同じ位置にリングが回ります。Windows のアニメーションをオフにすると、録音中は静止したマイクとランプ、入力待ちは 3 点で表示します。
 
@@ -69,17 +70,43 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 入力先が変わるなどして文章が入らなかったときは、「履歴」で見直してコピーできます。履歴は最大 20 件で、KoeType を終了すると消えます。マイクは Windows の「設定 → システム → サウンド」で選択した既定の入力を使います。
 
+### 日本語の同音語を自動で選ぶ
+
+Windows版で「話す言語」が **自動判別** または **日本語** のときは、要注意語に登録していない言葉も、入力前にHamTypeと同じAIがWindowsの変換候補から選びます。たとえば「しんどモデルとじしんのしんどです」と話すと、同じ「しんど」でも「**深度**モデルと地震の**震度**です」と使い分けます。
+
+候補を比べるのは、認識した読みが同じときです。「しんど」が「進路（しんろ）」と聞き取られた場合などは、履歴から修正できます。自動変換の結果は要注意語に追加されません。
+
+### 声で入力した文の変換を選ぶ（Windows）
+
+録音キーをもう一度押すか、長押しを離すと、文脈で表記を絞り切れなかった語だけに下線が付きます。**← →** で移動するのも、下線のある語だけです。候補が出ている間は時間制限がありません。
+
+**ほかの語も直したいとき**は、録音キーの代わりに **Space** で録音を止めます。録音を止めたあと、音声を認識している間に **Space** を押しても、文全体を見直せます。
+
+読みのある語は、候補の左端が**ひらがな**、その隣が**カタカナ**です。「橋」なら「はし」「ハシ」「橋」…と並び、「橋」が選ばれた状態で開きます。**↑** 1回で「ハシ」、もう1回で「はし」を選べます。
+
+| キー | 操作 |
+| --- | --- |
+| **← / →** | 下線を前の語／次の語へ移す |
+| **Space / ↓** | 次の候補に変える |
+| **Shift + Space / ↑** | 前の候補に戻す |
+| **Enter** | 文全体を一度だけ入力する |
+| **Esc** | 入力を取り消し、認識した文を履歴に残す |
+
+たとえば「橋と橋。」を **Space** で録音停止して見直すときは、**→** で後ろの「橋」に移り、**Space** で「箸」を選んで **Enter**。ほかの語に移っても、選んだ表記は残ります。下線が1つなら **← / →** でも候補を選べます。
+
+入力が完了すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更は登録されません。
+
 ### 履歴から誤変換を直す
 
-「要注意語」には、間違えやすい表記を1組として登録します。たとえば **橋・箸・端** を登録して「川の上のはしを渡り、店ではしを使ってそばを食べた」と話すと、同じ「はし」でも場所ごとに「橋」と「箸」を使い分けます。登録順に優先度はありません。
+方言や専門用語、固有名詞などは、**履歴** で直したい部分を選び、**選択した語句を修正** → 正しい表記を入力 → **変換候補に登録** と進みます。元の表記と新しい表記が「要注意語」の1組になり、次から文脈で選びます。登録順に優先度はありません。
 
-製品名は、カタカナの読みと使いたい英字表記を同じ組に登録します。たとえば **コーデックス・Codex** なら「Codexすごい。」「コーデックスというカタカナ語です。」のように文脈で使い分けます。小文字で入力したい場合は、英字の欄に `codex` と登録します。
+製品名は、カタカナの読みと使いたい英字表記を同じ組に登録します。Windows版には **コーデックス・codex** が初めから入っています。「codexすごい。」「コーデックスというカタカナ語です。」のように文脈で使い分けます。大文字で始める場合は、英字の欄を `Codex` に変更します。
+
+同じWindowsユーザーで使うHamTypeと要注意語を共有します。HamTypeで「青井」を「葵」に選び直して確定すると、読み「あおい」と両方の表記が自動登録され、次の音声入力からも候補になります。読みを決まった表記に固定するには、HamTypeの **要注意語** で読みと表記を1つずつ登録します。**今回だけ** の修正や履歴は共有しません。
 
 長い日本語の文がひらがなだけで認識された場合は、端末内の辞書で単語の区切りを探し、漢字かな交じりの文に戻します。短い挨拶はそのまま入力します。
 
-Windows・Macとも、端末内のAI（mmBERT-small）が文脈に合わせて表記を選びます。判断が僅差の語だけ、下線の下に候補が一列で並びます。第一候補なら **Enter**、変更するなら **← →** で選んで **Enter** を押します。候補を直接クリックしても決まります。
-
-複数あるときは順番に選び、最後に文章全体が一度だけ入ります。**Esc** で入力を取り消すと、認識した文章が履歴に残ります。モデルの準備中や時間切れなどで結果が得られないときは、音声認識どおりに入力します。
+Windowsでは候補を直接クリックしても確定できます。Macでは **← →** で候補を選び、**Enter** で順に決めます。Windowsの候補の判定が間に合わないときも、先に選べた要注意語は反映します。
 
 **履歴を探す：** Windows版の設定または履歴で **Ctrl + F** を押し、探したい言葉を入力します。**↑ / ↓** で検索結果を選び、**Enter** で本文へ移動します。**Esc** で検索を閉じます。検索対象は起動中の直近20件です。
 
@@ -100,10 +127,10 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 | 内容 | 保存先 |
 | --- | --- |
 | 設定 | `%APPDATA%\KoeType\desktop-settings.json` |
-| 自分で登録した要注意語 | `%LOCALAPPDATA%\KoeType\dictionary.json` |
+| HamTypeと共通の要注意語 | `%LOCALAPPDATA%\Hamster\Spelling.json` |
 | 動作・エラーの記録 | `%LOCALAPPDATA%\KoeType\logs` |
 
-入力先のアプリや、手動でコピーした内容の保存・同期には、それぞれのアプリやOSの設定が適用されます。アンインストールは自動起動をオフにしてから終了し、展開したフォルダを削除してください。設定や要注意語も消す場合のみ、上記の保存先にある該当ファイルを削除します。
+初回保存時に旧版の `KoeType\dictionary.json` と `HamType\words.json` の登録もまとめます。共通辞書から削除した組はHamTypeでも使えなくなります。アンインストールは自動起動をオフにしてから終了し、展開したフォルダを削除してください。
 
 ## English quick start
 
@@ -112,17 +139,19 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 - **Windows x64 (beta):** Run `KoeType.exe`. The default recording key is **Copilot**. If your keyboard lacks this key, open KoeType in the notification area and choose **Settings → Recording key**. Press **Esc** to cancel a recording.
 - **Mac (Apple Silicon, macOS 14+, development build):** Move `KoeType.app` to Applications, open it, and allow Microphone and Accessibility access. The default shortcut is **Control + Option + Space**. This build is not notarized.
 
-Place the cursor in a text field. Press the recording shortcut, speak, then press it again to insert the text. KoeType does not send your message. If the text does not reach its field, open **History** to copy it.
+Place the cursor in a text field. Press the recording shortcut, speak, then press it again to stop. The text goes straight into the field unless a choice appears. KoeType does not send your message. If the text does not reach its field, open **History** to copy it.
 
 **Speech language** defaults to **Auto-detect**. Choose a language to use it for the entire recording. The display language is independent of the speech language.
 
-Group frequently confused spellings in **Words to review**. The on-device model picks a spelling for each occurrence. Only close calls show a row of choices. Press **Enter** to accept the first suggestion, use the arrow keys then **Enter**, or click a spelling. KoeType inserts the whole sentence once, after the last choice. **Esc** cancels insertion and keeps the transcription in **History**. If the model is unavailable or times out, KoeType uses the original transcription.
+On Windows, **Auto-detect** and **Japanese** use the same local model and Japanese dictionary as HamType to resolve common homophones before insertion. No registration is needed. The apps share **Words to review** for names, dialect and technical terms.
+
+On Windows, tapping the recording key again or releasing it after a hold prompts only for close calls. To review all words in Japanese, stop with **Space** or press **Space** during transcription. Use **← / →** to move between underlined words, **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. Press **Enter** to insert the whole sentence once, or **Esc** to cancel and keep the transcription in **History**. After successful insertion, manual changes join the shared **Words to review**. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
 
 The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
 
 ## ソースと再ビルド
 
-表記モデルの初回作成には Python 3.12 と `python -m pip install onnx==1.21.0 numpy==2.5.5` が必要です。アプリの利用時には不要です。
+表記モデルの初回作成には Python 3.12 と `python -m pip install onnx==1.21.0 numpy==2.5.5` が必要です。アプリの利用時には不要です。HamTypeと共通のモデル、辞書、表記判定のソースは [spelling](spelling/README.md) にあります。
 
 ### Windows
 

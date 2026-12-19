@@ -68,6 +68,19 @@ namespace KoeType
                 DesktopLog.Info("更新後の履歴引き継ぎ: " + resumed!.Count + "件");
             }
 
+            // CPU recognition synchronizes multiple workers. A single delayed worker
+            // can hold up the whole utterance while background rendering is busy.
+            try
+            {
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                if (process.PriorityClass == System.Diagnostics.ProcessPriorityClass.Normal)
+                    process.PriorityClass = System.Diagnostics.ProcessPriorityClass.AboveNormal;
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                DesktopLog.Error("音声入力の優先度設定", ex);
+            }
+
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

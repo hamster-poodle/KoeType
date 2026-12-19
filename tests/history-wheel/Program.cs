@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using KoeType.Desktop;
+using Hamster.Spelling;
 
 // Mouse wheel over History: the read-only result texts must pass the wheel on to the list (and the list to the page)
 // whenever they have nothing left to scroll in that direction. Real WM_MOUSEWHEEL messages, an off-screen window,

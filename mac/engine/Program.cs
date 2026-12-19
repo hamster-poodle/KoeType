@@ -1,7 +1,7 @@
 using KoeType;
 using System.Text;
 using System.Text.Json;
-using KoeType.Spelling;
+using Hamster.Spelling;
 
 // AVAudioRecorder writes mono 16 kHz signed PCM. Walk RIFF chunks: Apple's
 // recorder can include padding/metadata between fmt and data.

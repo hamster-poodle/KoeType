@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="450" height="100" viewBox="0 0 450 100" role="img">
-  <title>録音キーを押す、話す、もう一度押すと入力</title>
+  <title>録音キーを押す、話す、もう一度押して録音を止める</title>
   <style>
     .ink { fill: #302923 }
     @media (prefers-color-scheme: dark) { .ink { fill: #fff7e9 } }

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using KoeType.Desktop;
+using Hamster.Spelling;
 
 // Old and new results use the same compact layout without showing engine metadata.
 // Off-screen window, in-memory results and a temporary dictionary; no settings or input device is touched.

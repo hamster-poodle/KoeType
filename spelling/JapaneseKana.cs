@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace KoeType.Spelling;
+namespace Hamster.Spelling;
 
 // Cohere can occasionally return an entire Japanese utterance as phonetic text.
 // Decode only that case. Matching "はし" as a substring would also hit "私は仕事…".

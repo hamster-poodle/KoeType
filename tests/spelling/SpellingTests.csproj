@@ -7,6 +7,5 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../spelling/Spelling.csproj" />
-    <Compile Include="../../src/Desktop/CorrectionDictionary.cs" />
   </ItemGroup>
 </Project>

@@ -170,7 +170,7 @@ namespace KoeType.Desktop
             UsageTitle = "How to use",
             Step1 = "Click where you want to type",
             Step2Format = "Press {key} and speak",
-            Step3 = "Press it again to insert",
+            Step3 = "Press again to stop. If choices appear, confirm with Enter.",
 
             HistoryTitle = "History",
             HistoryEmpty = "No history yet",
@@ -239,7 +239,7 @@ namespace KoeType.Desktop
             UsageTitle = "使い方",
             Step1 = "入力したい場所をクリック",
             Step2Format = "{key} を押して話す",
-            Step3 = "もう一度押すと入力",
+            Step3 = "もう一度押して停止。候補が出たら Enter で確定",
 
             HistoryTitle = "履歴",
             HistoryEmpty = "履歴はまだありません",

@@ -8,8 +8,10 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using KoeType;
 using KoeType.Desktop;
-using KoeType.Spelling;
+using Hamster.Spelling;
+using NAudio.Wave;
 
 // Only the child process's plain text field receives input. The dictionary and text are test fixtures.
 internal static class DirectInputTests
@@ -219,25 +221,62 @@ internal static class DirectInputTests
     private static async Task TypingAsync(string folder, string models)
     {
         var dictionary = new CorrectionDictionary(Path.Combine(folder, "dictionary.json"));
-        Expect(dictionary.TrySaveGroup(null, ["橋", "箸"]) && dictionary.TrySaveGroup(null, ["使用", "仕様"]), "register two groups");
         using var keys = new HotkeyManager();
         using var indicator = new RecordingIndicator();
         var loading = new TaskCompletionSource<SpellingModel?>();
-        using var controller = new DictationController(null, null, keys, indicator, new ResultHistory(),
-            () => new DesktopSettings(), dictionary, loading.Task);
-        async Task<string> Decide(string text)
+        var history = new ResultHistory();
+        var service = new Recording();
+        var settings = new DesktopSettings { MuteWhileRecording = false };
+        using var controller = new DictationController(service, null, keys, indicator, history,
+            () => settings, dictionary, loading.Task);
+        keys.DictationPressed += (_, _) => controller.HandleHotkey();
+        keys.CancelPressed += (_, _) => controller.Cancel();
+        async Task<string> Decide(string text, string? language = null)
         {
             var decision = await controller.ChooseSpellingAsync(text, TargetSnapshot.Capture(),
-                Task.FromResult<FocusedElementInfo?>(null), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                Task.FromResult<FocusedElementInfo?>(null), CancellationToken.None, language).WaitAsync(TimeSpan.FromSeconds(2));
             return decision.Failure == null ? decision.Text : throw new Exception(decision.Failure.Reason);
         }
         Expect(await Decide("使用書") == "使用書", "recognition passes through during startup");
         const string kana = "このさきのはしのぶぶんにははしがかかってそのさきにはしやさんがうってます。";
         Expect(await Decide(kana) == kana, "unavailable model preserves kana recognition");
         loading.SetResult(new SpellingModel(models));
+        string heard = "震度モデルと地震の震度です。";
+        string dictated = await Decide(heard);
+        Expect(dictated == "深度モデルと地震の震度です。", $"empty dictionary: {heard} → {dictated}");
+        foreach (var (input, expectedText) in new[] {
+            ("震度モデルを使います。", "深度モデルを使います。"),
+            ("画像から震度を推定します。", "画像から深度を推定します。"),
+            ("学習の震度を確認する。", "学習の進度を確認する。"),
+            ("地震の深度を測る。", "地震の震度を測る。"),
+            ("地震の震度モデルです。", "地震の震度モデルです。"),
+            ("震度モデルと地震の震度と学習の震度。", "深度モデルと地震の震度と学習の進度。"),
+            ("GitHub 123 😀 震度モデルです。", "GitHub 123 😀 深度モデルです。"),
+            ("橋を渡り、橋でご飯を食べる。", "橋を渡り、箸でご飯を食べる。"),
+            ("食事に橋を使う。", "食事に箸を使う。"),
+            ("この先の端の部分には橋がかかってその先に箸屋さんが売ってます。",
+                "この先の端の部分には橋がかかってその先に箸屋さんが売ってます。"),
+            ("雨をなめて、雨が降る。", "飴をなめて、雨が降る。"),
+            ("神に文字を書く。", "紙に文字を書く。"),
+            ("橋がかかっている。", "橋がかかっている。"),
+            ("新しい制度を作る。", "新しい制度を作る。"),
+            ("青井さんのGitHub IDはA_07です。", "青井さんのGitHub IDはA_07です。"),
+            ("学習の進路を確認する。", "学習の進路を確認する。"),
+            ("中文输入，震度模型。", "中文输入，震度模型。")
+        })
+        {
+            string result = await Decide(input);
+            Expect(result == expectedText, $"automatic dictation: {input} → {result}");
+        }
+        Expect(await Decide("震度モデル。", "ja") == "深度モデル。" &&
+            await Decide("震度モデル。", "zh") == "震度モデル。" &&
+            dictionary.Entries.Count == 0 && !File.Exists(Path.Combine(folder, "dictionary.json")),
+            "language preference is per recording; automatic decisions do not add dictionary entries");
+        Expect(dictionary.TrySaveGroup(null, ["橋", "箸"]) && dictionary.TrySaveGroup(null, ["使用", "仕様"]), "register two groups");
         Expect(dictionary.TrySaveGroup(0, ["橋", "端", "箸"]) &&
             await Decide(kana) == "この先の端の部分には橋がかかってその先に箸屋さんが売ってます。",
-            "restore kana before matching, including first-use loading within the inference budget");
+            "restore kana before matching on first use");
+        await AutomaticSpellingTests.RunAsync(controller, Expect);
         Expect(dictionary.TrySaveGroup(0, ["橋", "箸", "はし"]) &&
             await Decide("わたしはしごとをしています。") == "私は仕事をしています。",
             "the reading must not span a word and its particle");
@@ -251,11 +290,32 @@ internal static class DirectInputTests
             await Decide("コーデックスすごい。") == "Codexすごい。" &&
             await Decide("コーデックスというカタカナ語です。") == "コーデックスというカタカナ語です。",
             "registration enables contextual Latin names without forcing a replacement");
+        var typed = new CorrectionDictionary(Path.Combine(folder, "dictionary.json"));
+        typed.Replace(typed.Entries.Where(g => !g.Forms.Contains("Codex"))
+            .Append(new(["コーデックス", "codex"], "こーでっくす")));
+        Expect(await Decide("コーデックスすごい。") == "codexすごい。",
+            "a change in the typing editor applies on the next dictation");
+        Expect(typed.TryLearn([new("しんど", "震度", "深度"), new("あおい", "青い", "葵")]) &&
+            await Decide(heard) == dictated && dictionary.Entries.Any(g =>
+                g.Readings is ["しんど"] && g.Forms is ["震度", "深度"]) &&
+            await Decide("青い花。") == "青い花。" &&
+            await Decide("震度モデルと地震の震度") == "深度モデルと地震の震度" &&
+            await Decide("学習の深度を確認する。") == "学習の進度を確認する。" &&
+            await Decide("橋を渡り、橋でご飯を食べる。") == "橋を渡り、箸でご飯を食べる。" &&
+            await Decide("地震の震度は五です。") == "地震の震度は五です。",
+            "confirmed typing changes reach a running dictation session without forcing the last spelling");
+        typed.Refresh();
+        typed.Replace([..typed.Entries, new(["DepthNet"], "しんどもでる"), new(["なんでやねん！"], "なんでやねん")]);
+        Expect(await Decide("震度モデルを使います。") == "DepthNetを使います。" &&
+            await Decide("それはなんでやねん") == "それはなんでやねん！",
+            "fixed technical and dialect readings from typing take precedence over shorter alternatives");
         string large = "使用書" + new string('あ', 2100);
         Expect(await Decide(large) == large, "out-of-budget input is preserved");
         const string raw = "じゃあこの使用書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";
         const string expected = "じゃあこの仕様書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";
         string output = Path.Combine(folder, "field.txt");
+        if (!Available(Keys.Escape) || !Available(Keys.Space))
+            throw new Exception("Another recording or shortcut is active; the test cannot own the review keys");
         using Process child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--target \"{output}\"") { UseShellExecute = false })!;
         NativeMethods.AllowSetForegroundWindow(child.Id);
         try
@@ -265,7 +325,10 @@ internal static class DirectInputTests
             {
                 await Task.Delay(100);
                 TargetSnapshot now = TargetSnapshot.Capture();
-                if (now.ProcessId == (uint)child.Id && now.FocusWindow != IntPtr.Zero) start = now;
+                // During startup the form can have focus before Shown selects
+                // the actual editor. Bind the test to that specific field.
+                if (now.ProcessId == (uint)child.Id && long.TryParse(Read(output + ".ready"), out var field) &&
+                    now.FocusWindow == (IntPtr)field && EditControlInsertion.IsStandardEdit(now.FocusWindow)) start = now;
                 else if (i % 10 == 5)
                 {
                     child.Refresh();
@@ -302,30 +365,32 @@ internal static class DirectInputTests
             Expect(!single.IsCompleted && strip.Visible && strip.AccessibleName == "新しい仕様についてお話しします。" &&
                 Screen.FromHandle(start.Foreground).WorkingArea.Contains(strip.Bounds),
                 "model time limit cannot commit a close call; strip fits on screen");
-            if (Environment.GetEnvironmentVariable("KOETYPE_STRIP_SHOT") is string file)
-            {
-                using var bitmap = new Bitmap(strip.Width, strip.Height);
-                strip.DrawToBitmap(bitmap, strip.ClientRectangle);
-                bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
-            }
-            Key(start, Keys.Right);
+            Key(start, Keys.Down);
             for (int i=0; i<30 && !strip.AccessibleName!.Contains("試用"); i++) await Task.Delay(20);
             Expect(strip.AccessibleName!.Contains("試用") && Read(output) == "", "arrow previews the next spelling only");
             Key(start, Keys.Enter);
             var decided = await single.WaitAsync(TimeSpan.FromSeconds(2));
-            Expect(decided is ("新しい試用についてお話しします。", null), "Enter chooses the highlighted spelling");
+            Expect(decided is { Text: "新しい試用についてお話しします。", Failure: null, Corrections: [{ Before: "仕様", After: "試用" }] },
+                "Enter chooses the highlighted spelling");
 
             var pair = controller.ChooseSpellingAsync("明日は構成と図版の制作の日です。", start, startFocus, CancellationToken.None);
             strip = await GetStrip(pair);
-            Key(start, Keys.Enter);
-            await Task.Delay(120);
-            Expect(!pair.IsCompleted && Read(output) == "", "first choice does not insert a partial sentence");
+            Expect(strip.AccessibleDescription == "校正", "review starts at the first close call, skipping 明日");
+            Key(start, Keys.Right);
+            await Until(() => strip.AccessibleDescription == "製作", "skip 図版 and move directly to the second close call");
+            Key(start, Keys.Left);
+            await Until(() => strip.AccessibleDescription == "校正", "skip resolved words going back");
+            Key(start, Keys.Left);
+            await Until(() => strip.AccessibleDescription == "製作", "wrap around only the two close calls");
+            Expect(!pair.IsCompleted && Read(output) == "", "moving to another word does not insert a partial sentence");
             Rectangle second = strip.Cell(1);
             IntPtr point = (IntPtr)(((second.Top + second.Height / 2) << 16) | (second.Left + second.Width / 2));
             SendMessage(strip.Handle, 0x0201, 1, point);
             SendMessage(strip.Handle, 0x0202, 0, point);
-            var (text, failure) = await pair.WaitAsync(TimeSpan.FromSeconds(2));
-            Expect(failure == null && text == "明日は校正と図版の制作の日です。", "Enter accepts the first word, click changes only the second");
+            var (text, failure, corrections) = await pair.WaitAsync(TimeSpan.FromSeconds(2));
+            Expect(failure == null && text == "明日は校正と図版のセイサクの日です。" &&
+                corrections is [{ Reading: "せいさく", Before: "製作", After: "セイサク" }],
+                "clicking the second cell picks katakana only for the second word");
             Expect(TargetSnapshot.Capture().FocusWindow == start.FocusWindow, "the target kept its focus");
             Expect(Read(output) == string.Empty && !File.Exists(output + ".keys"), "no draft or selection keystrokes leaked to the field");
             int count = 0;
@@ -336,6 +401,15 @@ internal static class DirectInputTests
             // Exercise the separate permission-notice UI outside the automatic insertion path.
             AccessRecovery(start, text);
             Expect(Read(output) == text, "offering a copy does not paste or retry");
+            outcome = await TextInsertion.RunAsync(dictated, start, startFocus, 0, CancellationToken.None, () => count++);
+            for (int i = 0; i < 40 && Read(output) != text + dictated; i++) await Task.Delay(50);
+            Expect(outcome.Status == ResultStatus.Inserted && count == 2 && Read(output) == text + dictated,
+                $"dictation inserted once into the isolated field: {dictated}");
+            dictionary.Replace([]);
+            // Exercise the real global shortcut without taking over the resident app's Copilot key.
+            if (!keys.TrySetDictationHotkey(new(HotkeyModifiers.None, Keys.F24)))
+                throw new Exception("Could not register the test recording key");
+            await ReviewAsync(controller, service, settings, history, start, output, text + dictated, models, folder);
         }
         finally
         {
@@ -344,7 +418,337 @@ internal static class DirectInputTests
         }
     }
 
-    private static async Task<SpellingStrip> GetStrip(Task<(string Text, InsertOutcome? Failure)> decision)
+    // Run the real recording lifecycle with a controlled audio source. Only the
+    // microphone and (for the synthetic cases) the speech decoder are fixtures.
+    private sealed class Microphone(byte[] samples) : IWaveIn
+    {
+        public WaveFormat WaveFormat { get; set; } = new(16000, 16, 1);
+        public event EventHandler<WaveInEventArgs>? DataAvailable;
+        public event EventHandler<StoppedEventArgs>? RecordingStopped;
+        public void StartRecording() => DataAvailable?.Invoke(this, new WaveInEventArgs(samples, samples.Length));
+        public void StopRecording() => Task.Run(() => RecordingStopped?.Invoke(this, new StoppedEventArgs()));
+        public void Dispose() { }
+    }
+
+    private sealed class Recording : IDictationService
+    {
+        public IReadOnlySet<string> SpeechLanguages { get; } = new HashSet<string> { "ja", "en" };
+        public IReadOnlyList<string> Engines => ["cohere"];
+        public byte[] Samples = Enumerable.Repeat((byte)32, 32000).ToArray();
+        public Func<float[], CancellationToken, string> Decode = (_, _) => "震度モデルと地震の震度です。";
+        public DictationCapture Start(string? language, bool mute) => new(new Microphone(Samples), Decode);
+    }
+
+    private static async Task Until(Func<bool> condition, string description)
+    {
+        for (int i = 0; i < 200; i++)
+        {
+            if (condition()) return;
+            await Task.Delay(15);
+        }
+        throw new Exception("Timed out: " + description);
+    }
+
+    private static async Task ReviewAsync(DictationController controller, Recording service, DesktopSettings settings,
+        ResultHistory history, TargetSnapshot start, string output, string committed, string models, string folder)
+    {
+        SpellingStrip? VisibleStrip() => Application.OpenForms.OfType<SpellingStrip>().SingleOrDefault(s => s.Visible);
+        async Task Record(string? transcript, Keys stop)
+        {
+            if (transcript != null) service.Decode = (_, _) => transcript;
+            if (!Available(Keys.Escape)) throw new Exception("Esc is already in use by another session");
+            if (stop == Keys.None)
+            {
+                Key(start, Keys.F24, duringRecording: true, hold: true);
+                try { await Until(() => controller.Phase == DictationPhase.Recording && controller.Style == RecordingStyle.Hold, "hold to talk"); }
+                finally { Release((int)Keys.F24); }
+            }
+            else
+            {
+                Key(start, Keys.F24, duringRecording: true);
+                await Until(() => controller.Phase == DictationPhase.Recording && controller.Style == RecordingStyle.Toggle, "tap to talk");
+                Key(start, stop, duringRecording: true);
+            }
+        }
+        async Task Automatic(string? transcript, string expected, Keys stop = Keys.F24)
+        {
+            await Record(transcript, stop);
+            await Until(() => controller.Phase == DictationPhase.Idle || VisibleStrip() != null, "automatic insertion: " + expected);
+            committed += expected;
+            Expect(VisibleStrip() == null && history.Latest is { Status: ResultStatus.Inserted } latest &&
+                latest.Text == expected && Read(output) == committed && !File.Exists(output + ".keys") &&
+                Available(Keys.Space) && Available(Keys.Enter),
+                $"no candidate window or Enter after {(stop == Keys.None ? "hold" : "tap")}: {expected}");
+        }
+        async Task<SpellingStrip> Open(string transcript, Keys stop = Keys.F24)
+        {
+            await Record(transcript, stop);
+            for (int i = 0; i < 400 && controller.Phase != DictationPhase.Idle; i++)
+            {
+                if (VisibleStrip() is { } open) return open;
+                await Task.Delay(25);
+            }
+            var now = TargetSnapshot.Capture();
+            throw new Exception($"No review after {stop}: {controller.Phase} {controller.LastNotice} {history.Latest?.Text}; " +
+                $"same window={start.Foreground == now.Foreground}, same field={start.FocusWindow == now.FocusWindow}, menu={now.InMenu}");
+        }
+        async Task Press(Keys key, string selected)
+        {
+            Key(start, key);
+            await Until(() => VisibleStrip()?.AccessibleDescription == selected, $"{key} → {selected}");
+        }
+        async Task Choose(string word)
+        {
+            var seen = new HashSet<string?>();
+            while (VisibleStrip()?.AccessibleDescription is { } current && current != word)
+            {
+                if (!seen.Add(current)) throw new Exception("Missing candidate: " + word + " in " + string.Join(", ", seen));
+                Key(start, Keys.Space);
+                await Until(() => VisibleStrip()?.AccessibleDescription != current, "next candidate from " + current);
+            }
+        }
+        async Task Finish(string? expected)
+        {
+            Key(start, expected == null ? Keys.Escape : Keys.Enter);
+            await Until(() => controller.Phase == DictationPhase.Idle, "end of dictation");
+            committed += expected;
+            Expect((expected == null ? history.Latest?.Status == ResultStatus.NotInserted :
+                history.Latest?.Status == ResultStatus.Inserted && history.Latest.Text == expected) &&
+                VisibleStrip() == null && Read(output) == committed && !File.Exists(output + ".keys"),
+                (expected == null ? "Esc cancels" : "one Enter inserts once: " + expected) + "; no selection keys reach the field");
+        }
+
+        string? pcm = Environment.GetEnvironmentVariable("KOETYPE_DEPTH_PCM");
+        using var recognizer = pcm == null ? null : new MultilingualRecognizer(
+            Path.GetFullPath(Path.Combine(models, "..", "native")), Path.GetFullPath(models));
+        if (recognizer != null)
+        {
+            service.Samples = File.ReadAllBytes(pcm!);
+            service.Decode = (samples, token) => recognizer.Transcribe(samples, new RecordingLanguage(), token);
+        }
+        await Automatic(null, "深度モデルと地震の震度です。");
+        const string clear = "日本の実質賃金について教えてください。";
+        await Automatic(clear, clear, Keys.None);
+        await Automatic("実質、日本。", "実質、日本。");
+        const string mixed = "日本。新しい仕様についてお話しします。実質。";
+        var strip = await Open(mixed);
+        Expect(strip.AccessibleDescription == "仕様" && strip.AccessibleName == mixed && Read(output) == committed,
+            "only the close unregistered homophones 仕様/使用 need review between 日本 and 実質");
+        await Press(Keys.Left, "シヨウ");
+        await Press(Keys.Left, "しよう");
+        await Press(Keys.Right, "シヨウ");
+        await Press(Keys.Right, "仕様");
+        await Press(Keys.Right, "使用");
+        await Press(Keys.Left, "仕様");
+        await Press(Keys.Space, "使用");
+        Expect(strip.AccessibleName == mixed.Replace("仕様", "使用"), "neither arrow nor Space visits a resolved word");
+        if (Environment.GetEnvironmentVariable("KOETYPE_STRIP_SHOT") is string file)
+        {
+            using var bitmap = new Bitmap(strip.Width, strip.Height);
+            strip.DrawToBitmap(bitmap, strip.ClientRectangle);
+            bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        await Finish(mixed.Replace("仕様", "使用"));
+        var typed = new CorrectionDictionary(Path.Combine(folder, "dictionary.json"));
+        Expect(typed.Entries.Count == 1 && typed.Index.Candidates("しよう", "仕様") is ["仕様", "使用"],
+            "only the confirmed correction is learned");
+        typed.Replace([]);
+        strip = await Open("震度モデルと地震の震度です。", Keys.Space);
+        await Task.Delay(500);
+        Expect(strip.AccessibleName == "深度モデルと地震の震度です。" && strip.AccessibleDescription == "深度" &&
+            strip.Visible && !strip.ContainsFocus && Read(output) == committed && controller.Dictionary.Entries.Count == 0,
+            $"explicit Space includes confident AI decisions: {history.Latest?.Text} → {strip.AccessibleName}");
+        await Press(Keys.Up, "シンド");
+        await Press(Keys.Up, "しんど");
+        await Press(Keys.Down, "シンド");
+        await Press(Keys.Down, "深度");
+        await Press(Keys.Right, "モデル");
+        await Press(Keys.Up, "もでる");
+        await Press(Keys.Down, "モデル");
+        await Press(Keys.Left, "深度");
+        await Choose("進度");
+        await Press(Keys.Left, "震度");
+        await Press(Keys.Up, "シンド");
+        await Press(Keys.Down, "震度");
+        await Press(Keys.Right, "進度");
+        Expect(strip.AccessibleName == "進度モデルと地震の震度です。" && controller.Dictionary.Entries.Count == 0,
+            "same readings are independent; scrolling back retains the edit; no preview is learned");
+        await Finish("進度モデルと地震の震度です。");
+        typed.Refresh();
+        Expect(typed.Index.Candidates("しんど", "震度") is ["深度", "進度"],
+            "shared typing lookup gets the displayed AI choice and final spelling, not the raw recognition");
+
+        settings.SpeechLanguage = "ja";
+        strip = await Open("新しい仕様についてお話しします。", Keys.None);
+        Expect(strip.AccessibleDescription == "仕様", "releasing a held recording key also pauses on a close call");
+        await Finish(null);
+        strip = await Open("橋と橋。", Keys.Space);
+        await Press(Keys.Shift | Keys.Space, "ハシ");
+        await Press(Keys.Up, "はし");
+        await Press(Keys.Right, "橋");
+        await Choose("箸");
+        await Press(Keys.Left, "はし");
+        Expect(strip.AccessibleName == "はしと箸。" && Read(output) == committed, "manual review allows independent edits of both words");
+        await Finish("はしと箸。");
+        typed.Refresh();
+        Expect(typed.Index.Candidates("はし", "橋") is ["橋", "はし", "箸"], "both corrections saved together without an intermediate spelling");
+
+        strip = await Open("紙。", Keys.Space);
+        await Press(Keys.Left, "カミ");
+        await Press(Keys.Right, "紙");
+        await Choose("神");
+        await Finish(null);
+        Expect(history.Latest?.Text == "紙。" && controller.Dictionary.Entries.Count == 2,
+            "single kanji offers homophones; Esc preserves the recognition without learning");
+
+        await Open("紙。", Keys.Space);
+        await Choose("神");
+        // Make the isolated edit read-only *after* the preview, before Enter.
+        if (SendMessage(start.FocusWindow, 0x00CF, 1, 0) == 0) throw new Exception("EM_SETREADONLY failed");
+        try
+        {
+            Key(start, Keys.Enter);
+            await Until(() => controller.Phase == DictationPhase.Idle, "refused confirmation");
+            typed.Refresh();
+            Expect(history.Latest is { Status: ResultStatus.NotInserted, Text: "神。" } &&
+                Read(output) == committed && typed.Entries.Count == 2, "refused insertion cannot teach a correction");
+        }
+        finally { SendMessage(start.FocusWindow, 0x00CF, 0, 0); }
+
+        strip = await Open("GitHub 123 😀 紙に文字を書く。", Keys.Space);
+        await Press(Keys.Left, "書く");
+        await Choose("描く");
+        Expect(strip.AccessibleName == "GitHub 123 😀 紙に文字を描く。", "inflection stays with its stem; mixed scripts and punctuation stay untouched");
+        await Finish(null);
+
+        var previous = typed.Entries;
+        string longAlias = new('長', 40);
+        typed.Replace([..previous, new(["画像用モデル", "VisionEngine", longAlias], "がぞうもでる"), new(["E-Sensor"], "じしん")]);
+        strip = await Open("画像モデルと地震の震度。", Keys.Space);
+        Expect(strip.AccessibleDescription == "画像モデル" && strip.ClientRectangle.Contains(strip.Cell(2)),
+            "a long alias leaves room for both kana and the initial compound");
+        await Press(Keys.Up, "ガゾウモデル");
+        await Press(Keys.Up, "がぞうもでる");
+        await Press(Keys.Down, "ガゾウモデル");
+        await Press(Keys.Down, "画像モデル");
+        await Press(Keys.Down, "画像用モデル");
+        await Press(Keys.Right, "震度");
+        await Press(Keys.Left, "画像用モデル");
+        await Press(Keys.Up, "画像モデル");
+        await Finish("画像モデルとE-Sensorの震度。");
+        typed.Refresh();
+        Expect(typed.Index.Candidates("じしん", "地震") is ["E-Sensor"] &&
+            typed.Index.Candidates("がぞうもでる", "画像モデル") is ["画像用モデル", "VisionEngine", var last] && last == longAlias,
+            "phonetic compound spans multiple nouns; fixed term skipped; reverted choice is not learned");
+        typed.Replace(previous);
+
+        await Automatic("単語をそのまま入力する。", "単語をそのまま入力する。");
+        Expect(controller.Dictionary.Entries.Count == 2, "automatic input does not learn");
+
+        const int otherShortcut = 0x4721;
+        if (!NativeMethods.RegisterHotKey(IntPtr.Zero, otherShortcut, NativeMethods.MOD_NOREPEAT, (uint)Keys.Enter))
+            throw new Exception("Could not reserve Enter for the shortcut conflict test");
+        try
+        {
+            service.Decode = (_, _) => mixed;
+            controller.HandleHotkey();
+            controller.HandleHotkey();
+            await Until(() => controller.Phase == DictationPhase.Idle, "Enter unavailable");
+            Expect(history.Latest is { Status: ResultStatus.NotInserted, Text: mixed } &&
+                Read(output) == committed && VisibleStrip() == null && Available(Keys.Space) && !Available(Keys.Enter),
+                "a conflicting Enter keeps the transcript and the other shortcut without automatic insertion");
+        }
+        finally { NativeMethods.UnregisterHotKey(IntPtr.Zero, otherShortcut); }
+
+        foreach (var (language, transcript) in new[] { ("en", "Tokyo 東京"), ("auto", "Please open the window."), ("auto", "中文输入，震度模型。") })
+        {
+            settings.SpeechLanguage = language;
+            service.Decode = (_, _) => transcript;
+            controller.HandleHotkey();
+            if (language == "en") Expect(Available(Keys.Space), "explicit non-Japanese recording leaves ordinary Space alone");
+            controller.HandleHotkey();
+            await Until(() => controller.Phase == DictationPhase.Idle, "automatic insertion of " + transcript);
+            committed += transcript;
+            Expect(Read(output) == committed && history.Latest?.Status == ResultStatus.Inserted && Available(Keys.Enter) && Available(Keys.Space),
+                $"non-Japanese input remains automatic ({language}): {transcript}");
+        }
+        settings.SpeechLanguage = "auto";
+        await Open("橋。", Keys.Space);
+        await Press(Keys.Up, "ハシ");
+        await Finish(null);
+
+        using (var coldKeys = new HotkeyManager())
+        using (var coldMark = new RecordingIndicator())
+        using (var cold = new DictationController(service, null, coldKeys, coldMark, new ResultHistory(),
+            () => settings, controller.Dictionary, Task.FromResult<SpellingModel?>(null)))
+        {
+            coldKeys.CancelPressed += (_, _) => cold.Cancel();
+            service.Decode = (_, _) => "紙と雨。";
+            cold.HandleHotkey();
+            Key(start, Keys.Space, duringRecording: true);
+            await Until(() => VisibleStrip()?.AccessibleDescription == "紙", "manual review with no scoring model");
+            Key(start, Keys.Right);
+            Key(start, Keys.Up);
+            await Until(() => VisibleStrip()?.AccessibleName == "紙とアメ。", "rapid navigation during a fresh lookup");
+            Key(start, Keys.Escape);
+            await Until(() => cold.Phase == DictationPhase.Idle, "cancel before model readiness");
+            Expect(Read(output) == committed && !File.Exists(output + ".keys"),
+                "keyboard review works before model readiness; queued navigation stays ordered");
+        }
+
+        // The user can move to another field during decoding and come back
+        // before the result arrives. A lost review must not become auto-input.
+        using (var resume = new ManualResetEventSlim())
+        {
+            service.Decode = (_, token) => { resume.Wait(TimeSpan.FromSeconds(3), token); return "紙。"; };
+            controller.HandleHotkey();
+            controller.HandleHotkey();
+            await Until(() => controller.Phase == DictationPhase.Transcribing, "start processing for review");
+            Expect(!Available(Keys.Enter) && !Available(Keys.Left) && !Available(Keys.Space),
+                "ordinary stop reserves the review keys before recognition finishes");
+            Key(start, Keys.Enter, duringRecording: true);
+            File.WriteAllText(output + ".switch", "");
+            await Until(() => TargetSnapshot.Capture().FocusWindow != start.FocusWindow && Available(Keys.Enter),
+                "moving during recognition releases Enter");
+            File.Delete(output + ".switch");
+            File.WriteAllText(output + ".return", "");
+            await Until(() => TargetSnapshot.Capture().FocusWindow == start.FocusWindow, "return to original field");
+            resume.Set();
+            await Until(() => controller.Phase == DictationPhase.Idle, "discard late review");
+            Expect(history.Latest is { Status: ResultStatus.NotInserted, Text: "紙。" } &&
+                Read(output) == committed && Read(output + ".other") == "" && !File.Exists(output + ".keys"),
+                "focus change during recognition cancels review even after returning to the original field");
+        }
+
+        using var release = new ManualResetEventSlim();
+        service.Decode = (_, token) => { release.Wait(TimeSpan.FromSeconds(3), token); return "青井さんと連絡する。"; };
+        controller.HandleHotkey();
+        controller.HandleHotkey();
+        Key(start, Keys.Space, duringRecording: true);
+        await Task.Delay(60);
+        Key(start, Keys.Enter, duringRecording: true);
+        release.Set();
+        await Until(() => VisibleStrip()?.AccessibleDescription == "青井", "Space during transcription");
+        await Choose("葵");
+        Expect(VisibleStrip()?.AccessibleName == "葵さんと連絡する。" && !File.Exists(output + ".keys"),
+            "an early Enter cannot send or commit unseen text; proper names keep their suffix");
+        File.WriteAllText(output + ".switch", "");
+        await Until(() => controller.Phase == DictationPhase.Idle, "target switch releases the keys");
+        typed.Refresh();
+        Expect(history.Latest?.Status == ResultStatus.NotInserted && Read(output) == committed &&
+            Read(output + ".other") == "" && VisibleStrip() == null && typed.Entries.Count == 2 &&
+            new[] { Keys.Space, Keys.Left, Keys.Right, Keys.Up, Keys.Down, Keys.Enter, Keys.Escape }.All(Available),
+            "focus change abandons insertion and learning and releases all review keys");
+    }
+
+    private static bool Available(Keys key)
+    {
+        const int probe = 0x4720;
+        if (!NativeMethods.RegisterHotKey(IntPtr.Zero, probe, NativeMethods.MOD_NOREPEAT, (uint)key)) return false;
+        return NativeMethods.UnregisterHotKey(IntPtr.Zero, probe);
+    }
+
+    private static async Task<SpellingStrip> GetStrip(Task<SpellingDecision> decision)
     {
         for (int i = 0; i < 80 && !decision.IsCompleted; i++)
         {
@@ -357,17 +761,22 @@ internal static class DirectInputTests
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
-    private static void Key(TargetSnapshot target, Keys key)
+    private static void Key(TargetSnapshot target, Keys key, bool duringRecording = false, bool hold = false)
     {
         var now = TargetSnapshot.Capture();
         if (now.ProcessId != target.ProcessId || now.FocusWindow != target.FocusWindow ||
-            !Application.OpenForms.OfType<SpellingStrip>().Any(f => f.Visible) || Control.ModifierKeys != Keys.None)
+            (!duringRecording && !Application.OpenForms.OfType<SpellingStrip>().Any(f => f.Visible)) || Control.ModifierKeys != Keys.None)
             throw new Exception("Test field not ready for key input");
         var down = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
-        down.U.ki.wVk = (ushort)key;
+        down.U.ki.wVk = (ushort)(key & Keys.KeyCode);
         var up = down;
         up.U.ki.dwFlags = NativeMethods.KEYEVENTF_KEYUP;
-        if (NativeMethods.SendInput(2, [down,up], Marshal.SizeOf<NativeMethods.INPUT>()) != 2)
+        var shift = down;
+        shift.U.ki.wVk = (ushort)Keys.ShiftKey;
+        var release = shift;
+        release.U.ki.dwFlags = NativeMethods.KEYEVENTF_KEYUP;
+        NativeMethods.INPUT[] inputs = hold ? [down] : key.HasFlag(Keys.Shift) ? [shift, down, up, release] : [down, up];
+        if (NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.INPUT>()) != inputs.Length)
             throw new Exception("Test key not sent");
     }
 
@@ -394,13 +803,26 @@ internal static class DirectInputTests
             using var form = new Form { Text = "KoeType direct input test", StartPosition = FormStartPosition.Manual, Location = new Point(120, 120), Size = new Size(520, 160), TopMost = true };
             var box = new TextBox { Dock = DockStyle.Top, Multiline = false };
             form.Controls.Add(box);
+            var other = new TextBox { Dock = DockStyle.Bottom };
+            form.Controls.Add(other);
+            other.TextChanged += (_, _) => File.WriteAllText(output + ".other", other.Text);
             // A periodic rewrite can truncate an unchanged result just as the parent reads it.
             box.TextChanged += (_, _) => File.WriteAllText(output, box.Text);
-            box.KeyDown += (_, e) => File.AppendAllText(output + ".keys", e.KeyCode.ToString());
+            // Shift itself is a modifier; the Space in Shift+Space must be intercepted.
+            box.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode != Keys.ShiftKey) File.AppendAllText(output + ".keys", e.KeyCode.ToString());
+            };
             using var timer = new System.Windows.Forms.Timer { Interval = 50 };
             long started = Environment.TickCount64;
             timer.Tick += (_, _) =>
             {
+                if (File.Exists(output + ".switch")) other.Focus();
+                if (File.Exists(output + ".return"))
+                {
+                    File.Delete(output + ".return");
+                    box.Focus();
+                }
                 if (File.Exists(output + ".quit") || Environment.TickCount64 - started > 60000) form.Close();
             };
             form.Shown += (_, _) =>
@@ -408,6 +830,7 @@ internal static class DirectInputTests
                 form.Activate();
                 NativeMethods.SetForegroundWindow(form.Handle);
                 box.Focus();
+                File.WriteAllText(output + ".ready", box.Handle.ToString());
                 timer.Start();
             };
             Application.Run(form);

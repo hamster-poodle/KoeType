@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
+using Hamster.Spelling;
 
 namespace KoeType.Desktop
 {
@@ -24,6 +25,7 @@ namespace KoeType.Desktop
         private int? editingIndex;
         private List<string> editorFields = new List<string>();
         private IReadOnlyList<string> editorOriginal = Array.Empty<string>();
+        private IReadOnlyList<IReadOnlyList<string>> displayedGroups = Array.Empty<IReadOnlyList<string>>();
         private GroupEditor? editor;
 
         private void BuildCorrectionControls(TableLayoutPanel historyColumn)
@@ -108,6 +110,14 @@ namespace KoeType.Desktop
             groupList.Margin = new Padding(0, 6, 0, 0);
             AddRow(card, groupList);
             AddRow(historyColumn, card);
+            Activated += (_, _) => ReloadWords();
+        }
+
+        private void ReloadWords()
+        {
+            if (editingGroup || page != Page.History) return;
+            controller.Dictionary.Refresh();
+            if (displayedGroups != controller.Dictionary.Groups) RefreshDictionary();
         }
 
         private static string CorrectionText(string key, string ja, string en) =>
@@ -140,8 +150,10 @@ namespace KoeType.Desktop
         /// </summary>
         private void RefreshDictionary(string? focusTerm = null, bool keepFocus = false, string? flashTerm = null)
         {
-            var groups = controller.Dictionary.Groups;
-            if (editingGroup && editingIndex is int open && open >= groups.Count) editingGroup = false;
+            // An inference may have loaded a newer list while the editor was
+            // open. Keep the row attached to the spelling the user opened.
+            if (!editingGroup) displayedGroups = controller.Dictionary.Groups;
+            var groups = displayedGroups;
             int focusedField = keepFocus ? editor?.FocusedField ?? -1 : -1;
             bool hadFocus = groupList.ContainsFocus;
 
@@ -241,7 +253,7 @@ namespace KoeType.Desktop
         /// <summary>Opens one editor in place of the group (or on top for a new one); another open editor closes unsaved.</summary>
         private void OpenGroupEditor(int? index)
         {
-            var groups = controller.Dictionary.Groups;
+            var groups = displayedGroups;
             if (index is int i && (i < 0 || i >= groups.Count)) return;
             editingGroup = true;
             editingIndex = index;
@@ -255,6 +267,7 @@ namespace KoeType.Desktop
         {
             int? index = editingIndex;
             editingGroup = false;
+            controller.Dictionary.Refresh();
             RefreshDictionary();
             if (index is int i) FocusGroup(i);
             else newGroup.Focus();
@@ -264,7 +277,7 @@ namespace KoeType.Desktop
         {
             if (!editingGroup || !CanSaveGroup()) return;
             IReadOnlyList<string> terms = CorrectionDictionary.CleanTerms(editorFields);
-            if (!controller.Dictionary.TrySaveGroup(editingIndex, terms))
+            if (!controller.Dictionary.TrySaveGroup(editingIndex, terms, editingIndex == null ? null : editorOriginal))
             {
                 ShowDictionaryError();
                 return;
@@ -276,7 +289,7 @@ namespace KoeType.Desktop
         private void RemoveGroup()
         {
             if (!editingGroup || editingIndex is not int index) return;
-            if (!controller.Dictionary.TryRemoveGroup(index))
+            if (!controller.Dictionary.TryRemoveGroup(index, editorOriginal))
             {
                 ShowDictionaryError();
                 return;
@@ -304,6 +317,7 @@ namespace KoeType.Desktop
             correctionSource.Text = correctingSource.Trim();
             // A grouped spelling starts on the next one in its group; anything else on itself, ready to be typed over.
             string source = correctingSource.Trim();
+            controller.Dictionary.Refresh();
             IReadOnlyList<string>? group = controller.Dictionary.Groups.FirstOrDefault(g => g.Contains(source, StringComparer.Ordinal));
             replacement.Text = group != null ? group[(IndexOf(group, source) + 1) % group.Count] : source;
             ShowCorrection(true);

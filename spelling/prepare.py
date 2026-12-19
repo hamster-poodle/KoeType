@@ -83,5 +83,10 @@ if __name__ == '__main__':
     out.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         build(Path(tmp))
+        assets = json.loads(Path(__file__).with_name('assets.json').read_text(encoding='utf-8'))
+        for name, digest in assets.items():
+            with (Path(tmp) / name).open('rb') as file:
+                if hashlib.file_digest(file, 'sha256').hexdigest() != digest:
+                    raise ValueError('Unexpected spelling asset: ' + name)
         for file in Path(tmp).iterdir():
             file.replace(out / file.name)

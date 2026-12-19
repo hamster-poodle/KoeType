@@ -1,5 +1,4 @@
-using KoeType.Desktop;
-using KoeType.Spelling;
+using Hamster.Spelling;
 
 using var model = new SpellingModel(args[0]);
 var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
@@ -100,5 +99,81 @@ try
     Name(["スイッチ", "Switch"], "スイッチでゲームをやる。", "Switchでゲームをやる。");
     Name(["スイッチ", "Switch"], "電気のスイッチを押した。", "電気のスイッチを押した。");
     Console.WriteLine("PASS: registered names, case, kana references, compound boundaries and independent contexts");
+
+    var root = Directory.CreateTempSubdirectory("Spelling-");
+    try
+    {
+        var profile = CorrectionDictionary.ForProfile(root.FullName);
+        string Dictate(string text)
+        {
+            profile.Refresh();
+            var slots = profile.FindMatches(text);
+            if (slots.Count == 0) return text;
+            var choices = model.Choose(text, slots) ?? throw new Exception("No ranking");
+            return CorrectionDictionary.Compose(text, slots, choices.Select(rank => rank.Single()).ToArray());
+        }
+        if (Dictate("コーデックス") != "codex" || Dictate("コーデックスすごい。") != "codexすごい。" ||
+            Dictate("コーデックスというカタカナ語です。") != "コーデックスというカタカナ語です。")
+            throw new Exception("First-use name entry");
+        string typed = Path.Combine(root.CreateSubdirectory("HamType").FullName, "words.json");
+        string voice = Path.Combine(root.CreateSubdirectory("KoeType").FullName, "dictionary.json");
+        const string oldTyped = """[{"Reading":"はむたいぷ","Forms":["HamType"]},{"Reading":"はし","Forms":["橋","箸"]}]""";
+        const string oldVoice = """{"groups":[["コーデックス","Codex"],["箸","端"]]}""";
+        File.WriteAllText(voice, """{"groups":[["使用","仕様"],["橋","端","箸"]]}""");
+        profile.Refresh();
+        if (profile.Index.Candidates("しよう", "しよう") is not ["仕様", "使用"] ||
+            profile.Index.Candidates("はし", "橋") is not ["橋", "箸", "端"])
+            throw new Exception("An existing voice group hid the IME reading or Space candidate");
+        File.WriteAllText(typed, oldTyped);
+        File.WriteAllText(voice, oldVoice);
+        profile = CorrectionDictionary.ForProfile(root.FullName);
+        var other = CorrectionDictionary.ForProfile(root.FullName);
+        if (Dictate("コーデックスすごい。") != "Codexすごい。" ||
+            Dictate("ハムタイプを使う。") != "HamTypeを使う。" ||
+            Dictate("ハムタイプライター") != "ハムタイプライター" ||
+            profile.Index.Candidates("はし", "橋")?.Length != 3)
+            throw new Exception("Legacy import, casing and fixed reading");
+        string shared = Path.Combine(root.FullName, "Hamster", "Spelling.json");
+        if (!profile.TryLearn([new("はし", "橋", "端"), new("はむたいぷ", "HamType", "ハムタイプ")]) ||
+            File.Exists(shared)) throw new Exception("Unchanged and fixed groups must not trigger migration");
+        if (!profile.TryLearn([new("しんど", "震度", "深度")]) ||
+            !File.Exists(shared) || Dictate("震度モデルと地震の震度です。") != "深度モデルと地震の震度です。" ||
+            Dictate("ハムタイプを使う。") != "HamTypeを使う。")
+            throw new Exception("First confirmed correction did not import existing dictionaries");
+        other.Refresh();
+        int name = profile.Groups.ToList().FindIndex(g => g.Contains("Codex"));
+        var first = profile.Groups[name];
+        if (!other.TryRemoveGroup(name) || !profile.TryAddEquivalent("マック", "Mac") ||
+            profile.TryRemoveGroup(name, first) || Dictate("コーデックスすごい。") != "コーデックスすごい。" ||
+            File.ReadAllText(typed) != oldTyped || File.ReadAllText(voice) != oldVoice)
+            throw new Exception("Old dictionary overwrote a newer edit");
+        other.Refresh();
+        if (other.Index.Candidates("まっく", "マック")?.Contains("Mac") != true ||
+            other.Index.Candidates("はし", "橋")?.Length != 3)
+            throw new Exception("Partial save");
+        if (!other.TryAddEquivalent("進度", "新戸") ||
+            !profile.TryLearn([new("しんど", "震度", "進度"), new("まっく", "マック", "Mac")]) ||
+            profile.Entries.Single(g => g.Readings.Contains("しんど")).Forms is not ["震度", "深度", "進度", "新戸"] ||
+            profile.Entries.Single(g => g.Readings.Contains("まっく")).Forms is not ["マック", "Mac"])
+            throw new Exception("Stale learner failed to join the latest voice groups or attach the reading");
+        var stamp = File.GetLastWriteTimeUtc(shared);
+        if (!profile.TryLearn([new("しんど", "進度", "深度")]) || File.GetLastWriteTimeUtc(shared) != stamp)
+            throw new Exception("Duplicate learning rewrote the dictionary");
+        var writers = Enumerable.Range(0, 4).Select(_ => CorrectionDictionary.ForProfile(root.FullName)).ToArray();
+        Parallel.For(0, writers.Length, i =>
+        {
+            if (!writers[i].TryLearn([new("こうせい", "構成", new[] { "公正", "校正", "更生", "厚生" }[i])]))
+                throw new Exception("Concurrent learning lost the writer lock");
+        });
+        other.Refresh();
+        if (other.Entries.Single(g => g.Readings.Contains("こうせい")).Forms.Length != 5)
+            throw new Exception("Simultaneous corrections overwrote one another");
+        File.WriteAllText(shared, "{");
+        if (profile.TryLearn([new("あめ", "雨", "飴")]) || File.ReadAllText(shared) != "{")
+            throw new Exception("A correction replaced a broken dictionary");
+        Console.WriteLine("PASS: automatic first save, aliases, fixed forms, duplicate, competing writers and unreadable file");
+        Console.WriteLine("PASS: profile import, shared defaults, casing, simultaneous readers, stale edits and fixed aliases");
+    }
+    finally { root.Delete(true); }
 }
 finally { File.Delete(file); }

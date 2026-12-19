@@ -1,0 +1,21 @@
+<Project>
+  <!-- Pin only the shared .NET runtimes. RuntimeFrameworkVersion on the
+       command line would override the Windows SDK reference pack as well. -->
+  <Target Name="DesktopRuntimeVersions" BeforeTargets="ProcessFrameworkReferences" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <KnownFrameworkReference Condition="'%(KnownFrameworkReference.TargetFramework)' == 'net10.0'
+          and ('%(KnownFrameworkReference.RuntimeFrameworkName)' == 'Microsoft.NETCore.App'
+            or '%(KnownFrameworkReference.RuntimeFrameworkName)' == 'Microsoft.WindowsDesktop.App')">
+        <LatestRuntimeFrameworkVersion>10.0.16</LatestRuntimeFrameworkVersion>
+      </KnownFrameworkReference>
+    </ItemGroup>
+  </Target>
+  <!-- Both launchers resolve the same runtime and models in the bundle's app directory. -->
+  <Target Name="PortableLauncher" AfterTargets="Publish" Condition="'$(PortableLauncherPath)' != ''">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(PortableLauncherPath)"
+                   AppBinaryName="app\$(AssemblyName)$(TargetExt)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="true" />
+  </Target>
+</Project>

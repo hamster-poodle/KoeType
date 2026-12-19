@@ -3,22 +3,21 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.6/KoeType-1.0.1-beta.6-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a>
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.6/KoeType-1.0.1-build16-development-Apple-Silicon.zip"><img src="docs/readme/mac.svg" width="310" alt="Mac版をダウンロード（Apple Silicon・macOS 14以降・開発版・ZIP）"></a>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.7/KoeType-1.0.1-beta.7-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a><br>
+  <a href="https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.10/HamType-KoeType-Windows-x64.zip">キーボード入力も使う方へ：HamType ＋ KoeType セット版</a>
 </p>
 
 <p align="center">
   <strong>カーソルの位置に、声で入力。</strong><br>
-  オフラインで14言語を自動判別。登録した表記は文脈に合わせて選びます。
+  オフラインで14言語を自動判別。Windows版は日本語の同音語も文脈で選びます。
 </p>
 
 <p align="center">
-  <img src="docs/readme/dictation.svg" width="450" alt="入力欄で録音キーを押す → 話す → もう一度押すと文字が入ります">
+  <img src="docs/readme/dictation.svg" width="450" alt="入力欄で録音キーを押す → 話す → もう一度押して録音を止める">
 </p>
 
 <p align="center">
-  <strong>Windows</strong>&ensp;<kbd>Copilot</kbd><br>
-  <strong>Mac</strong>&ensp;<kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>Space</kbd>
+  <strong>Windows</strong>&ensp;<kbd>Copilot</kbd>（候補が出たときだけ <kbd>Space</kbd> で選び、<kbd>Enter</kbd> で確定）
 </p>
 
 <p align="center">

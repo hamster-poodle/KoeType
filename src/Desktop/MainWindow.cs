@@ -1067,6 +1067,7 @@ namespace KoeType.Desktop
         {
             CancelCapture(null);
             page = target;
+            if (page == Page.History) ReloadWords();
             settingsPage.Visible = target == Page.Settings;
             historyPage.Visible = target == Page.History;
             navSettings.Selected = target == Page.Settings;

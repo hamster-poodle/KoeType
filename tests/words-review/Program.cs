@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using KoeType.Desktop;
+using Hamster.Spelling;
 
 // History and Words to review in the real window, off screen: the actions sit right under the results, groups show as
 // rows of spelling tags, one inline editor opens in place with a field per spelling, and corrections from History
@@ -293,6 +294,17 @@ internal static class WordsReviewTests
         for (int i = 0; i < 12; i++) rig.History.Add(new DictationResult("結果 " + i, DateTime.Now, ResultStatus.Inserted, null, "cohere"));
         Pump();
         Expect(list.Height == rig.Scale(230) && rows.Height > list.Height, $"with many results the list stays {list.Height}px and scrolls");
+
+        Click(rig.Find("navSettings"));
+        var typing = new CorrectionDictionary(rig.Path);
+        Expect(typing.TryLearn([new("あおい", "青井", "葵")]), "another process confirms a name");
+        Click(rig.Find("navHistory"));
+        Expect(rig.Rows().Contains("青井 / 葵"), "the confirmed pair appears in the running app's words list");
+        Click(rig.Row("青井"));
+        Click(rig.Find("removeGroup"));
+        typing.Refresh();
+        Expect(typing.Index.Candidates("あおい", "青井") == null && rig.Rows().Length == 2,
+            "removing a learned pair also removes its typing lookup");
     }
 
     private static void English()

@@ -78,9 +78,6 @@ namespace KoeType.Desktop
         public string ProblemUnknown { get; private init; } = string.Empty;
         public string TakenKeepingFormat { get; private init; } = string.Empty;
         public string TakenFormat { get; private init; } = string.Empty;
-        public string ModeLegend { get; private init; } = string.Empty;
-        public string ModeTapOrHold { get; private init; } = string.Empty;
-        public string ModeToggle { get; private init; } = string.Empty;
         public string MuteLabel { get; private init; } = string.Empty;
         public string MuteHint { get; private init; } = string.Empty;
         public string StartupCheck { get; private init; } = string.Empty;
@@ -156,9 +153,6 @@ namespace KoeType.Desktop
             ProblemUnknown = "That key can’t be used. Try another.",
             TakenKeepingFormat = "{0} is in use by another app. Keeping {1}.",
             TakenFormat = "{0} is in use by another app.",
-            ModeLegend = "Recording mode",
-            ModeTapOrHold = "Tap or hold to talk",
-            ModeToggle = "Tap only",
             MuteLabel = "Mute other sounds while recording",
             MuteHint = "Sound returns to how it was when recording stops.",
             StartupCheck = "Start at sign-in",
@@ -170,7 +164,7 @@ namespace KoeType.Desktop
             UsageTitle = "How to use",
             Step1 = "Click where you want to type",
             Step2Format = "Press {key} and speak",
-            Step3 = "Press again to stop. If choices appear, confirm with Enter.",
+            Step3 = "Press again to stop. Review the text. Enter to confirm, Esc to cancel.",
 
             HistoryTitle = "History",
             HistoryEmpty = "No history yet",
@@ -225,9 +219,6 @@ namespace KoeType.Desktop
             ProblemUnknown = "そのキーは使えません。別のキーを押してください。",
             TakenKeepingFormat = "{0} は他のアプリが使用中です。{1} のままです。",
             TakenFormat = "{0} は他のアプリが使用中です。",
-            ModeLegend = "録音モード",
-            ModeTapOrHold = "押す・押したまま話す",
-            ModeToggle = "押すだけ",
             MuteLabel = "録音中はほかの音をミュート",
             MuteHint = "録音を止めると、元の状態に戻します。",
             StartupCheck = "サインイン時に自動起動",
@@ -239,7 +230,7 @@ namespace KoeType.Desktop
             UsageTitle = "使い方",
             Step1 = "入力したい場所をクリック",
             Step2Format = "{key} を押して話す",
-            Step3 = "もう一度押して停止。候補が出たら Enter で確定",
+            Step3 = "もう一度押して停止。全文を見直し、Enter で確定、Esc で取消",
 
             HistoryTitle = "履歴",
             HistoryEmpty = "履歴はまだありません",
@@ -334,9 +325,6 @@ namespace KoeType.Desktop
                 ProblemUnknown = S("problem.unknown", en.ProblemUnknown),
                 TakenKeepingFormat = F("desktop.key.takenKeeping", en.TakenKeepingFormat, "key", "previous"),
                 TakenFormat = F("desktop.key.taken", en.TakenFormat, "key"),
-                ModeLegend = S("mode.legend", en.ModeLegend),
-                ModeTapOrHold = S("mode.tapOrHold", en.ModeTapOrHold),
-                ModeToggle = S("mode.toggle", en.ModeToggle),
                 MuteLabel = S("mute.label", en.MuteLabel),
                 MuteHint = S("mute.hint", en.MuteHint),
                 StartupCheck = S("startup.check", en.StartupCheck),
@@ -348,7 +336,7 @@ namespace KoeType.Desktop
                 UsageTitle = S("usage.title", en.UsageTitle),
                 Step1 = S("step1", en.Step1),
                 Step2Format = step2,
-                Step3 = S("step3", en.Step3),
+                Step3 = S("desktop.usage.step3", en.Step3),
 
                 HistoryTitle = S("history.title", en.HistoryTitle),
                 HistoryEmpty = S("history.empty", en.HistoryEmpty),

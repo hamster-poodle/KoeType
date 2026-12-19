@@ -17,14 +17,6 @@ namespace KoeType.Desktop
         Inserting,
     }
 
-    internal enum RecordingStyle
-    {
-        /// <summary>Key still down, not yet known whether it is a tap or a hold.</summary>
-        Undecided,
-        Toggle,
-        Hold,
-    }
-
     internal sealed record SpellingDecision(string Text, InsertOutcome? Failure = null, ManualCorrection[]? Corrections = null);
 
     /// <summary>
@@ -33,8 +25,6 @@ namespace KoeType.Desktop
     /// </summary>
     internal sealed class DictationController : IDisposable
     {
-        private const int HoldThresholdMs = 450;
-
         /// <summary>From the end of recording; a result that reaches the target sooner never shows the processing mark.</summary>
         private const int ProcessingMarkDelayMs = 300;
 
@@ -54,7 +44,6 @@ namespace KoeType.Desktop
         private readonly CancellationTokenSource stopChoices = new();
         private readonly List<Task> pendingChoices = [];
         private readonly Func<DesktopSettings> settings;
-        private readonly System.Windows.Forms.Timer holdTimer;
         private readonly SynchronizationContext? ui = SynchronizationContext.Current;
 
         private DictationCapture? capture;
@@ -63,7 +52,7 @@ namespace KoeType.Desktop
         private CancellationTokenSource? insertCancellation;
         private string? outputNotice;
         private long pressedAt;
-        private int holdKey;
+        private int recordingKey;
         private bool cancelRequested;
         private bool disposed;
 
@@ -81,8 +70,6 @@ namespace KoeType.Desktop
                 try { return new SpellingModel(System.IO.Path.Combine(AppContext.BaseDirectory, "models")); }
                 catch (Exception ex) { DesktopLog.Error("表記モデルの読み込み", ex); return null; }
             });
-            holdTimer = new System.Windows.Forms.Timer { Interval = 25 };
-            holdTimer.Tick += OnHoldTimerTick;
             OutputMuteLease.Log = DesktopLog.Error;
         }
 
@@ -91,8 +78,6 @@ namespace KoeType.Desktop
         public event Action<DictationResult>? InputBlocked;
 
         public DictationPhase Phase { get; private set; }
-
-        public RecordingStyle Style { get; private set; }
 
         public string? LastNotice { get; private set; }
 
@@ -133,11 +118,7 @@ namespace KoeType.Desktop
                     Begin();
                     break;
                 case DictationPhase.Recording:
-                    if (Style != RecordingStyle.Hold)
-                    {
-                        Stop();
-                    }
-
+                    Stop();
                     break;
                 default:
                     // Previous result is still being processed; ignore rather than queue.
@@ -152,7 +133,6 @@ namespace KoeType.Desktop
                 return;
             }
 
-            holdTimer.Stop();
             SetPhase(DictationPhase.Transcribing);
             try
             {
@@ -171,7 +151,6 @@ namespace KoeType.Desktop
             {
                 cancelRequested = true;
                 ReleaseSpellingKeys();
-                holdTimer.Stop();
                 if (Phase == DictationPhase.Recording)
                     SetPhase(DictationPhase.Transcribing);
                 try
@@ -199,7 +178,6 @@ namespace KoeType.Desktop
             Cancel();
             disposed = true;
             ReleaseSpellingKeys();
-            holdTimer.Dispose();
             _ = Task.WhenAll([spelling, stopChoices.CancelAsync(), ..pendingChoices]).ContinueWith(_ =>
             {
                 registeredWorkers.Dispose();
@@ -270,22 +248,12 @@ namespace KoeType.Desktop
             capture = session;
             MarkState state = new MarkState(target, win32Anchor, uiaAnchor?.Task);
             mark = state;
-            if (speechLanguage is null or "ja")
-            {
-                spellingKeys = new SpellingKeys(target, startFocus);
-                spellingKeys.Arm(Stop);
-            }
-
-            Style = current.Mode == RecordingMode.ToggleOnly ? RecordingStyle.Toggle : RecordingStyle.Undecided;
-            holdKey = (hotkeys.Gesture ?? current.Hotkey).VirtualKey;
+            spellingKeys = new SpellingKeys(target, startFocus);
+            recordingKey = (hotkeys.Gesture ?? current.Hotkey).VirtualKey;
 
             // Shown while recording when other sounds couldn't all be muted; nothing claims they were.
             outputNotice = session.OutputMuteProblem;
             SetPhase(DictationPhase.Recording, outputNotice);
-            if (Style == RecordingStyle.Undecided)
-            {
-                holdTimer.Start();
-            }
 
             _ = ShowIndicatorWhenPlacedAsync(session, state);
             _ = RunSessionAsync(session, state, startFocus, speechLanguage);
@@ -379,7 +347,6 @@ namespace KoeType.Desktop
                     outputNotice = session.OutputMuteProblem;
                     if (!disposed && Phase == DictationPhase.Recording)
                     {
-                        holdTimer.Stop();
                         SetPhase(DictationPhase.Transcribing);
                     }
                     raw = await session.Completion.ConfigureAwait(true);
@@ -410,7 +377,6 @@ namespace KoeType.Desktop
                 }
 
                 capture = null;
-                holdTimer.Stop();
                 string text = TextInsertion.Normalize(raw);
                 if (text.Length == 0)
                 {
@@ -445,7 +411,7 @@ namespace KoeType.Desktop
                                 history.NotifyChanged();
                             }
 
-                            outcome = await TextInsertion.RunAsync(text, state.Target, startFocus, holdKey, cancellation.Token, () => OnInputDispatched(state)).ConfigureAwait(true);
+                            outcome = await TextInsertion.RunAsync(text, state.Target, startFocus, recordingKey, cancellation.Token, () => OnInputDispatched(state)).ConfigureAwait(true);
                             if (outcome.Status == ResultStatus.Inserted && decision.Corrections is { Length: > 0 } changes &&
                                 !Dictionary.TryLearn(changes))
                                 DesktopLog.Info("確定した表記を要注意語に保存できませんでした。");
@@ -493,7 +459,7 @@ namespace KoeType.Desktop
             finally { workers.Release(); }
         }
 
-        private async Task<SpellingPlan?> AutomaticAsync(string text, SpellingIndex dictionary, bool japanese,
+        internal async Task<SpellingPlan?> AutomaticAsync(string text, SpellingIndex dictionary, bool japanese,
             CancellationToken cancellation)
         {
             if (disposed || !spelling.IsCompletedSuccessfully || spelling.Result is not { } model ||
@@ -569,8 +535,7 @@ namespace KoeType.Desktop
             return hasKanji;
         }
 
-        // Only a close ranking or an explicit Space opens review. A confident
-        // result can go straight to guarded insertion, even if Enter is taken.
+        // Ranking chooses the initial spelling. Only review can authorize insertion.
         internal async Task<SpellingDecision> ChooseSpellingAsync(string text, TargetSnapshot target,
             Task<FocusedElementInfo?> startFocus, CancellationToken cancellation, string? speechLanguage = null)
         {
@@ -580,8 +545,6 @@ namespace KoeType.Desktop
             var plan = await AutomaticAsync(text, dictionary, japanese, cancellation);
             if (disposed || cancellation.IsCancellationRequested) return new(text, InsertOutcome.Failed("取り消したため、入力していません。"));
             if (spellingKeys?.Failure is { } lost) return new(text, lost);
-            if (spellingKeys?.FullReviewRequested != true && (plan == null || !plan.Ranks.Any(r => r.Length > 1)))
-                return new(plan == null ? text : CorrectionDictionary.Compose(plan.Text, plan.Slots, plan.Ranks.Select(r => r[0]).ToArray()));
 
             // The Japanese dictionary works even while the model is loading.
             if (plan == null)
@@ -644,7 +607,6 @@ namespace KoeType.Desktop
                 outputNotice = null;
             }
 
-            holdTimer.Stop();
             capture = null;
             ReleaseSpellingKeys();
             HideMark();
@@ -660,7 +622,6 @@ namespace KoeType.Desktop
             LastNotice = notice;
             if (phase == DictationPhase.Transcribing)
             {
-                // All stop gestures meet here, including release after a hold.
                 spellingKeys?.PrepareReview();
                 if (indicator.Visible) indicator.Hide();
                 // One deadline from recording stop through insertion. Cancel already retired the mark.
@@ -669,40 +630,6 @@ namespace KoeType.Desktop
             }
             hotkeys.SetCancelEnabled(phase != DictationPhase.Idle);
             StateChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        private void OnHoldTimerTick(object? sender, EventArgs e)
-        {
-            if (Phase != DictationPhase.Recording || Style == RecordingStyle.Toggle)
-            {
-                holdTimer.Stop();
-                return;
-            }
-
-            long elapsed = Environment.TickCount64 - pressedAt;
-            bool down = hotkeys.IsTriggerDown(holdKey);
-            if (Style == RecordingStyle.Undecided)
-            {
-                if (!down)
-                {
-                    // Short tap: keep recording until the next press.
-                    Style = RecordingStyle.Toggle;
-                    holdTimer.Stop();
-                    StateChanged?.Invoke(this, EventArgs.Empty);
-                }
-                else if (elapsed >= HoldThresholdMs)
-                {
-                    Style = RecordingStyle.Hold;
-                    StateChanged?.Invoke(this, EventArgs.Empty);
-                }
-
-                return;
-            }
-
-            if (Style == RecordingStyle.Hold && !down)
-            {
-                Stop();
-            }
         }
 
         /// <summary>

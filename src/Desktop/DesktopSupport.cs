@@ -11,28 +11,16 @@ using Microsoft.Win32;
 
 namespace KoeType.Desktop
 {
-    internal enum RecordingMode
-    {
-        /// <summary>Tap to toggle, or hold while speaking and release to finish.</summary>
-        TapOrHold,
-
-        /// <summary>Every press starts or finishes.</summary>
-        ToggleOnly,
-    }
-
     internal sealed class DesktopSettings
     {
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
             WriteIndented = true,
-            Converters = { new JsonStringEnumConverter() },
         };
 
         public int HotkeyModifiers { get; set; } = (int)HotkeyGesture.Default.Modifiers;
 
         public int HotkeyKey { get; set; } = (int)HotkeyGesture.Default.Key;
-
-        public RecordingMode Mode { get; set; } = RecordingMode.TapOrHold;
 
         /// <summary>Mute the audio outputs while the microphone records (not while recognising). Off unless chosen.</summary>
         public bool MuteWhileRecording { get; set; } = true;

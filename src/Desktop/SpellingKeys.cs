@@ -7,8 +7,7 @@ using System.Windows.Forms;
 
 namespace KoeType.Desktop;
 
-// One recording, one target. Keep Space from recording through review;
-// reserve the other keys at stop, before recognition can finish.
+// Monitor the target throughout recording. Reserve review keys only at stop.
 internal sealed class SpellingKeys : NativeWindow, IDisposable
 {
     private readonly TargetSnapshot target;
@@ -18,11 +17,9 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     private readonly CancellationTokenSource lost = new();
     private readonly Channel<Keys> commands = Channel.CreateUnbounded<Keys>();
     private readonly List<int> registered = [];
-    private Action? stopRecording;
     private long nextCheck;
     private bool disposed;
 
-    public bool FullReviewRequested { get; private set; }
     public bool CanConfirm => registered.Contains((int)Keys.Enter);
     public bool Showing { get; set; }
     public InsertOutcome? Failure { get; private set; }
@@ -35,14 +32,7 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         nativeField = EditControlInsertion.IsStandardEdit(target.FocusWindow);
         CreateHandle(new CreateParams { Caption = "KoeType.Spelling", Parent = NativeMethods.HWND_MESSAGE });
         watch.Tick += WatchTarget;
-    }
-
-    public void Arm(Action stop)
-    {
-        if (target.IsEmpty || target.IsOwnProcess || !CheckTarget()) return;
-        stopRecording = stop;
-        Register(Keys.Space);
-        watch.Start();
+        if (!target.IsEmpty && !target.IsOwnProcess && CheckTarget()) watch.Start();
     }
 
     private void Register(Keys key, bool shift = false)
@@ -55,9 +45,7 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
 
     public void PrepareReview()
     {
-        stopRecording = null;
         if (target.IsEmpty || target.IsOwnProcess || !CheckTarget()) return;
-        // Reserve Enter before we know if any words need confirmation.
         Register(Keys.Enter);
         Register(Keys.Space);
         Register(Keys.Space, shift: true);
@@ -65,7 +53,6 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         Register(Keys.Right);
         Register(Keys.Up);
         Register(Keys.Down);
-        watch.Start();
     }
 
     protected override void WndProc(ref Message m)
@@ -73,21 +60,10 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         if (m.Msg != NativeMethods.WM_HOTKEY) { base.WndProc(ref m); return; }
         int id = m.WParam.ToInt32();
         if (!registered.Contains(id) || !CheckTarget()) return;
-        if (!Showing)
-        {
-            // Before the strip appears, Space requests all editable words.
-            // Once visible, Space only cycles the highlighted word's choices.
-            if (id == (int)Keys.Space)
-            {
-                FullReviewRequested = true;
-                stopRecording?.Invoke();
-            }
-            return;
-        }
-        Send(id >= 256 ? Keys.Up : (Keys)id);
+        if (!Showing) return;
+        commands.Writer.TryWrite(id >= 256 ? Keys.Up : (Keys)id);
     }
 
-    public void Send(Keys key) => commands.Writer.TryWrite(key);
     public ValueTask<Keys> NextAsync(CancellationToken token) => commands.Reader.ReadAsync(token);
 
     public bool CheckTarget()

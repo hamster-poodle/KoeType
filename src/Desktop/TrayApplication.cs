@@ -203,7 +203,7 @@ namespace KoeType.Desktop
 
         private void UpdateMenuTexts()
         {
-            stopItem.Text = UiLanguage.Text("desktop.tray.stop", "録音を終えて入力", "Stop and insert text");
+            stopItem.Text = UiLanguage.Text("desktop.tray.stop", "録音を停止", "Stop recording");
             cancelItem.Text = UiLanguage.Text("desktop.tray.cancel", "取り消し", "Cancel");
             copyLastItem.Text = InputAccessNotice.CopyLabel;
             openItem.Text = UiLanguage.Text("desktop.tray.settings", "設定…", "Settings…");

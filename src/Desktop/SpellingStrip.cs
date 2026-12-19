@@ -69,24 +69,13 @@ internal sealed class SpellingStrip : Form
 
     // Keep every resolved spelling in the sentence and its offset calculations.
     // Only the words in scope get underlines, candidate lookups and navigation.
-    private bool InReview(int i) => keys.FullReviewRequested ? slots[i].Selectable : slots[i].Prompt;
+    private bool InReview(int i) => slots[i].Selectable;
 
     public async Task<InsertOutcome?> PromptAsync(CancellationToken cancellation)
     {
-        int[] selectable;
-        bool full;
-        do
-        {
-            full = keys.FullReviewRequested;
-            selectable = Enumerable.Range(0, slots.Length).Where(InReview).ToArray();
-            if (selectable.Length == 0)
-            {
-                if (!full) return null;
-                selectable = [0]; // Explicit review of a literal-only result still waits for Enter.
-            }
-            await SelectWordAsync(selectable[0], cancellation);
-            // Space can still expand the scope during the first lookup.
-        } while (full != keys.FullReviewRequested);
+        int[] selectable = Enumerable.Range(0, slots.Length).Where(InReview).ToArray();
+        if (selectable.Length == 0) selectable = [0]; // Literal text also waits for Enter.
+        await SelectWordAsync(selectable[0], cancellation);
         if (!keys.CheckTarget()) return keys.Failure;
         Show();
         Update();
@@ -252,7 +241,6 @@ internal sealed class SpellingStrip : Form
         if (hit >= 0)
         {
             MoveBy(hit - Index);
-            keys.Send(Keys.Enter);
         }
         else if (hit < -1) MoveBy(hit == -2 ? -1 : 1);
     }

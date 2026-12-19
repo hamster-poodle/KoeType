@@ -81,10 +81,6 @@ namespace KoeType.Desktop
         private readonly Label speechTitle;
         private readonly ComboBox speechCombo;
         private readonly Label speechHint;
-        private readonly RuledTable modeRow;
-        private readonly Label modeTitle;
-        private readonly ChoiceButton tapHoldChoice;
-        private readonly ChoiceButton toggleChoice;
         private readonly RuledTable muteRow;
         private readonly Label muteTitle;
         private readonly ToggleSwitch muteSwitch;
@@ -365,22 +361,6 @@ namespace KoeType.Desktop
             speechRow.Controls.Add(speechControl, 1, 0);
             AddRow(prefsCard, speechRow);
 
-            // Recording mode
-            modeRow = SettingRow("modeRow", true);
-            modeTitle = RowTitle("modeTitle");
-            tapHoldChoice = new ChoiceButton { Name = "tapHoldChoice", Font = strongFont, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 8) };
-            toggleChoice = new ChoiceButton { Name = "toggleChoice", Font = strongFont, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0) };
-            tapHoldChoice.CheckedChanged += (_, _) => OnModeChanged();
-            toggleChoice.CheckedChanged += (_, _) => OnModeChanged();
-            TableLayoutPanel choices = Column("modeChoices");
-            choices.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-            choices.AccessibleRole = AccessibleRole.Grouping;
-            AddRow(choices, tapHoldChoice);
-            AddRow(choices, toggleChoice);
-            modeRow.Controls.Add(modeTitle, 0, 0);
-            modeRow.Controls.Add(choices, 1, 0);
-            AddRow(prefsCard, modeRow);
-
             // Mute other sounds while recording: a switch beside its name, like start at sign-in
             muteRow = SettingRow("muteRow", true);
             muteRow.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100f);
@@ -524,9 +504,8 @@ namespace KoeType.Desktop
             languageBox.TabIndex = 2;
             keyRow.TabIndex = 0;
             speechRow.TabIndex = 1;
-            modeRow.TabIndex = 2;
-            muteRow.TabIndex = 3;
-            startupRow.TabIndex = 4;
+            muteRow.TabIndex = 2;
+            startupRow.TabIndex = 3;
             prefsCard.TabIndex = 0;
             usageCard.TabIndex = 1;
 
@@ -1039,7 +1018,7 @@ namespace KoeType.Desktop
             if (stacked != rowsStacked || keyRow.ColumnStyles[0].Width != (stacked ? 0 : Scale(184)))
             {
                 rowsStacked = stacked;
-                foreach (RuledTable row in new[] { keyRow, speechRow, modeRow })
+                foreach (RuledTable row in new[] { keyRow, speechRow })
                 {
                     row.SuspendLayout();
                     Control body = row.Controls[1];
@@ -1140,10 +1119,6 @@ namespace KoeType.Desktop
                 speechCombo.AccessibleName = text.SpeechLabel;
                 speechHint.Text = text.SpeechHint;
                 FillSpeechList();
-                modeTitle.Text = text.ModeLegend;
-                tapHoldChoice.Parent!.AccessibleName = text.ModeLegend;
-                tapHoldChoice.Text = text.ModeTapOrHold;
-                toggleChoice.Text = text.ModeToggle;
                 muteTitle.Text = text.MuteLabel;
                 muteSwitch.AccessibleName = text.MuteLabel;
                 muteSwitch.AccessibleDescription = text.MuteHint;
@@ -1327,7 +1302,7 @@ namespace KoeType.Desktop
             RefreshStatus();
             SyncKeyItems(false);
             RefreshUsage();
-            RefreshMode();
+            RefreshMute();
             RefreshStartup();
             RefreshKeyEnabled();
             RefreshHistory();
@@ -1397,11 +1372,9 @@ namespace KoeType.Desktop
             return parts.ToArray();
         }
 
-        private void RefreshMode()
+        private void RefreshMute()
         {
             updating = true;
-            tapHoldChoice.Checked = settings.Mode == RecordingMode.TapOrHold;
-            toggleChoice.Checked = settings.Mode == RecordingMode.ToggleOnly;
             muteSwitch.Checked = settings.MuteWhileRecording;
             updating = false;
         }
@@ -1852,21 +1825,6 @@ namespace KoeType.Desktop
             if (previouslyFailed != settings.SaveFailed)
             {
                 RefreshStatus();
-            }
-        }
-
-        private void OnModeChanged()
-        {
-            if (updating)
-            {
-                return;
-            }
-
-            RecordingMode mode = toggleChoice.Checked ? RecordingMode.ToggleOnly : RecordingMode.TapOrHold;
-            if (mode != settings.Mode)
-            {
-                settings.Mode = mode;
-                PersistSettings();
             }
         }
 
@@ -2614,84 +2572,6 @@ namespace KoeType.Desktop
                     using Pen focus = new Pen(primary && Enabled ? Palette.SheetBright : Palette.Accent, Math.Max(1f, scale)) { DashStyle = DashStyle.Dot };
                     g.DrawRectangle(focus, inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1);
                 }
-            }
-        }
-
-        /// <summary>A radio choice drawn as an outlined box; the chosen one has an ink outline.</summary>
-        private sealed class ChoiceButton : RadioButton
-        {
-            public ChoiceButton()
-            {
-                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
-                AutoSize = true;
-                UseMnemonic = false;
-                Cursor = Cursors.Hand;
-            }
-
-            private int Pad => (int)(14 * DeviceDpi / 96f);
-
-            public override Size GetPreferredSize(Size proposedSize)
-            {
-                Size textSize = TextRenderer.MeasureText(Text, Font);
-                int dot = (int)(18 * DeviceDpi / 96f);
-                return new Size(textSize.Width + dot + Pad * 3 + 6, textSize.Height + Pad * 2 + 6);
-            }
-
-            protected override void OnCheckedChanged(EventArgs e)
-            {
-                base.OnCheckedChanged(e);
-                Invalidate();
-            }
-
-            protected override void OnPaint(PaintEventArgs pevent)
-            {
-                Graphics g = pevent.Graphics;
-                g.Clear(Parent?.BackColor ?? Palette.Sheet);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                float scale = DeviceDpi / 96f;
-                RectangleF box = new RectangleF(3.5f, 3.5f, Width - 7.5f, Height - 7.5f);
-                using (GraphicsPath path = Rounded(box, 12 * scale))
-                {
-                    using (SolidBrush fill = new SolidBrush(Checked ? Palette.SheetBright : Palette.Sheet))
-                    {
-                        g.FillPath(fill, path);
-                    }
-
-                    using (Pen pen = new Pen(Checked ? Palette.Ink : Palette.RuleStrong, Checked ? Math.Max(2f, 2f * scale) : Math.Max(1f, scale)))
-                    {
-                        g.DrawPath(pen, path);
-                    }
-                }
-
-                if (Focused && ShowFocusCues)
-                {
-                    using GraphicsPath outline = Rounded(new RectangleF(1f, 1f, Width - 2.5f, Height - 2.5f), 14 * scale);
-                    using Pen focus = new Pen(Palette.Accent, Math.Max(2f, 2.5f * scale));
-                    g.DrawPath(focus, outline);
-                }
-
-                float dot = 18 * scale;
-                bool rtl = RightToLeft == RightToLeft.Yes;
-                float x = rtl ? Width - 3 - Pad - dot : 3 + Pad;
-                float y = (Height - dot) / 2f;
-                using (Pen ring = new Pen(Palette.Ink, Math.Max(1.5f, 1.5f * scale)))
-                {
-                    g.DrawEllipse(ring, x, y, dot, dot);
-                }
-
-                if (Checked)
-                {
-                    float inner = dot * 0.5f;
-                    using SolidBrush ink = new SolidBrush(Palette.Ink);
-                    g.FillEllipse(ink, x + (dot - inner) / 2, y + (dot - inner) / 2, inner, inner);
-                }
-
-                int textWidth = Width - (int)(3 + Pad + dot + Pad * 1.8f);
-                Rectangle textArea = rtl
-                    ? new Rectangle((int)(Pad * 1.0f), 0, textWidth, Height)
-                    : new Rectangle((int)(x + dot + Pad * 0.8f), 0, textWidth, Height);
-                TextFormatFlags align = rtl ? TextFormatFlags.Right | TextFormatFlags.RightToLeft : TextFormatFlags.Left;
-                TextRenderer.DrawText(g, Text, Font, textArea, Palette.Ink, align | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
             }
         }
 

@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Delvis infogad",
     "desktop.result.partialNotTyped": "Delvis, inte infogad",
     "desktop.result.processing": "Bearbetar",
-    "desktop.usage.step3": "Tryck igen för att stoppa. Läs igenom texten. Bekräfta med Enter eller avbryt med Esc.",
+    "desktop.usage.step3": "Tryck igen för att infoga texten. Använd piltangenterna eller mellanslagstangenten för att rätta den.",
     "desktop.tray.stop": "Stoppa inspelningen",
     "desktop.tray.cancel": "Avbryt",
     "desktop.tray.copyLast": "Kopiera senaste resultatet",

@@ -1,27 +1,36 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Input = KoeType.Desktop.CopilotKeyHook.Native;
 
 namespace KoeType.Desktop;
 
-// Monitor the target throughout recording. Reserve review keys only at stop.
+// Only conversion actions enter the queue. Ordinary typing always reaches
+// the original app, unmodified, and ends our ownership before Windows delivers it.
 internal sealed class SpellingKeys : NativeWindow, IDisposable
 {
+    internal readonly record struct Command(Keys Key, int Word = -1, int Candidate = -1);
     private readonly TargetSnapshot target;
     private readonly Task<FocusedElementInfo?> original;
     private readonly bool nativeField;
     private readonly System.Windows.Forms.Timer watch = new() { Interval = 45 };
     private readonly CancellationTokenSource lost = new();
-    private readonly Channel<Keys> commands = Channel.CreateUnbounded<Keys>();
+    private readonly Channel<Command> commands = Channel.CreateUnbounded<Command>();
     private readonly List<int> registered = [];
+    private readonly Input.LowLevelKeyboardProc keyboard, mouse;
+    private IntPtr keyboardHook, mouseHook;
     private long nextCheck;
-    private bool disposed;
+    private volatile bool stopped;
+    private bool disposed, finishing;
 
-    public bool CanConfirm => registered.Contains((int)Keys.Enter);
-    public bool Showing { get; set; }
+    public bool Active => !stopped && keyboardHook != IntPtr.Zero;
+    public bool Accepted { get; private set; }
+    public Replacement? Editing { get; set; }
+    public IntPtr Menu { get; set; }
     public InsertOutcome? Failure { get; private set; }
     public CancellationToken Lost => lost.Token;
 
@@ -29,6 +38,8 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     {
         this.target = target;
         this.original = original;
+        keyboard = OnKey;
+        mouse = OnMouse;
         nativeField = EditControlInsertion.IsStandardEdit(target.FocusWindow);
         CreateHandle(new CreateParams { Caption = "KoeType.Spelling", Parent = NativeMethods.HWND_MESSAGE });
         watch.Tick += WatchTarget;
@@ -43,7 +54,8 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
             registered.Add(id);
     }
 
-    public void PrepareReview()
+    // Do not let an early Enter submit a chat while recognition is still running.
+    public void ProtectDuringRecognition()
     {
         if (target.IsEmpty || target.IsOwnProcess || !CheckTarget()) return;
         Register(Keys.Enter);
@@ -57,18 +69,93 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg != NativeMethods.WM_HOTKEY) { base.WndProc(ref m); return; }
-        int id = m.WParam.ToInt32();
-        if (!registered.Contains(id) || !CheckTarget()) return;
-        if (!Showing) return;
-        commands.Writer.TryWrite(id >= 256 ? Keys.Up : (Keys)id);
+        if (m.Msg != NativeMethods.WM_HOTKEY) base.WndProc(ref m);
     }
 
-    public ValueTask<Keys> NextAsync(CancellationToken token) => commands.Reader.ReadAsync(token);
+    public void AfterDispatch(bool selectable)
+    {
+        if (stopped || Active || !CheckTarget()) return;
+        Unregister();
+        if (!selectable) return;
+        var module = Input.GetModuleHandle(null);
+        keyboardHook = Input.SetWindowsHookEx(Input.WH_KEYBOARD_LL, keyboard, module, 0);
+        mouseHook = Input.SetWindowsHookEx(Input.WH_MOUSE_LL, mouse, module, 0);
+        if (keyboardHook == IntPtr.Zero || mouseHook == IntPtr.Zero) Stop(false);
+    }
+
+    public IAsyncEnumerable<Command> Commands => commands.Reader.ReadAllAsync();
+    public void Click(int word, int candidate)
+    {
+        if (Active && !finishing) commands.Writer.TryWrite(new(Keys.None, word, candidate));
+    }
+
+    private IntPtr OnKey(int code, IntPtr message, IntPtr data)
+    {
+        if (code == Input.HC_ACTION && Active &&
+            message.ToInt32() is Input.WM_KEYDOWN or Input.WM_SYSKEYDOWN &&
+            Marshal.ReadIntPtr(data, 16) != TextInsertion.PasteMarker)
+        {
+            var key = (Keys)Marshal.ReadInt32(data);
+            if (!HotkeyGesture.IsModifierKey(key))
+            {
+                if (!SameWindow()) Stop(false);
+                else
+                {
+                    bool shift = NativeMethods.IsKeyDown(NativeMethods.VK_SHIFT);
+                    bool shortcut = NativeMethods.IsKeyDown(NativeMethods.VK_CONTROL) ||
+                        NativeMethods.IsKeyDown(NativeMethods.VK_MENU) ||
+                        NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) || NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
+                    bool convert = key is Keys.Space or Keys.Left or Keys.Right or Keys.Up or Keys.Down;
+                    if (!shortcut && (!shift || key == Keys.Space) && (convert || key is Keys.Enter or Keys.Escape))
+                    {
+                        if (!finishing)
+                        {
+                            finishing = key is Keys.Enter or Keys.Escape;
+                            commands.Writer.TryWrite(new(shift ? Keys.Up : key));
+                        }
+                        return 1;
+                    }
+                    // Navigation, undo, mode switches and a new recording keep
+                    // the visible text but should not teach a spelling.
+                    Stop(!shortcut && key is >= Keys.D0 and <= Keys.Z or
+                        >= Keys.NumPad0 and <= Keys.Divide or >= Keys.OemSemicolon and <= Keys.OemBackslash or Keys.Packet);
+                    if (Editing is { } pending) pending.Range.Interrupt(pending.Expected);
+                }
+            }
+        }
+        return Input.CallNextHookEx(IntPtr.Zero, code, message, data);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativeMethods.POINT point);
+
+    private IntPtr OnMouse(int code, IntPtr message, IntPtr data)
+    {
+        if (code == Input.HC_ACTION && Active && message.ToInt32() is 0x201 or 0x204 or 0x207 or 0x20B &&
+            (Menu == IntPtr.Zero || WindowFromPoint(Marshal.PtrToStructure<NativeMethods.POINT>(data)) != Menu))
+            Stop(false);
+        return Input.CallNextHookEx(IntPtr.Zero, code, message, data);
+    }
+
+    public void Stop(bool accept)
+    {
+        if (stopped) return;
+        Accepted = accept;
+        stopped = true;
+        commands.Writer.TryComplete();
+    }
+
+    private bool SameWindow()
+    {
+        if (NativeMethods.GetForegroundWindow() != target.Foreground) return false;
+        var info = new NativeMethods.GUITHREADINFO { cbSize = (uint)Marshal.SizeOf<NativeMethods.GUITHREADINFO>() };
+        return NativeMethods.GetGUIThreadInfo(target.ThreadId, ref info) && info.hwndFocus == target.FocusWindow &&
+            (info.flags & (NativeMethods.GUI_INMENUMODE | NativeMethods.GUI_POPUPMENUMODE)) == 0;
+    }
 
     public bool CheckTarget()
     {
-        if (disposed || Failure != null) return false;
+        if (stopped || disposed || Failure != null) return false;
         var now = TargetSnapshot.Capture();
         if (now.Foreground == target.Foreground && now.ProcessId == target.ProcessId &&
             now.ThreadId == target.ThreadId && now.FocusWindow == target.FocusWindow && !now.InMenu) return true;
@@ -90,17 +177,26 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         if (nativeField || focus?.RuntimeId is not { Length: > 0 }) return;
         nextCheck = long.MaxValue;
         var current = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(400));
-        if (disposed) return;
+        if (disposed || stopped) return;
         if (current != null && (!focus.SameElementAs(current) || current.IsPassword || !current.IsEnabled))
             Fail("入力欄の選択が変わったため、入力していません。");
         nextCheck = Environment.TickCount64 + 250;
     }
 
-    private void Release()
+    private void Unregister()
     {
-        watch.Stop();
         foreach (int id in registered) NativeMethods.UnregisterHotKey(Handle, id);
         registered.Clear();
+    }
+
+    private void Release()
+    {
+        Stop(false);
+        watch.Stop();
+        Unregister();
+        if (keyboardHook != IntPtr.Zero) Input.UnhookWindowsHookEx(keyboardHook);
+        if (mouseHook != IntPtr.Zero) Input.UnhookWindowsHookEx(mouseHook);
+        keyboardHook = mouseHook = IntPtr.Zero;
     }
 
     private void Fail(string reason)

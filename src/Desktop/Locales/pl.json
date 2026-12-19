@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Wstawiono częściowo",
     "desktop.result.partialNotTyped": "Częściowo, nie wstawiono",
     "desktop.result.processing": "Przetwarzanie",
-    "desktop.usage.step3": "Naciśnij ponownie, aby zatrzymać nagrywanie. Sprawdź tekst. Enter zatwierdza, Esc anuluje.",
+    "desktop.usage.step3": "Naciśnij ponownie, aby wstawić tekst. Do poprawek użyj strzałek lub spacji.",
     "desktop.tray.stop": "Zatrzymaj nagrywanie",
     "desktop.tray.cancel": "Anuluj",
     "desktop.tray.copyLast": "Kopiuj ostatni wynik",

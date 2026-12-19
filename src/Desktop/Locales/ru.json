@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Введено частично",
     "desktop.result.partialNotTyped": "Частично, не введено",
     "desktop.result.processing": "Обработка",
-    "desktop.usage.step3": "Нажмите ещё раз для остановки. Проверьте текст. Enter — подтвердить, Esc — отменить.",
+    "desktop.usage.step3": "Нажмите ещё раз, чтобы вставить текст. Для исправлений используйте стрелки или пробел.",
     "desktop.tray.stop": "Остановить запись",
     "desktop.tray.cancel": "Отмена",
     "desktop.tray.copyLast": "Копировать последний результат",

@@ -164,7 +164,7 @@ namespace KoeType.Desktop
             UsageTitle = "How to use",
             Step1 = "Click where you want to type",
             Step2Format = "Press {key} and speak",
-            Step3 = "Press again to stop. Review the text. Enter to confirm, Esc to cancel.",
+            Step3 = "Press again to insert the text. To make corrections, use the arrow keys or Space.",
 
             HistoryTitle = "History",
             HistoryEmpty = "No history yet",
@@ -230,7 +230,7 @@ namespace KoeType.Desktop
             UsageTitle = "使い方",
             Step1 = "入力したい場所をクリック",
             Step2Format = "{key} を押して話す",
-            Step3 = "もう一度押して停止。全文を見直し、Enter で確定、Esc で取消",
+            Step3 = "もう一度押して入力。直すときは矢印キーか Space",
 
             HistoryTitle = "履歴",
             HistoryEmpty = "履歴はまだありません",

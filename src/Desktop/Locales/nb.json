@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Delvis satt inn",
     "desktop.result.partialNotTyped": "Delvis, ikke satt inn",
     "desktop.result.processing": "Behandler",
-    "desktop.usage.step3": "Trykk igjen for å stoppe. Les gjennom teksten. Bekreft med Enter eller avbryt med Esc.",
+    "desktop.usage.step3": "Trykk igjen for å sette inn teksten. Bruk piltastene eller mellomromstasten for å rette den.",
     "desktop.tray.stop": "Stopp opptaket",
     "desktop.tray.cancel": "Avbryt",
     "desktop.tray.copyLast": "Kopier siste resultat",

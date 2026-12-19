@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Lisätty osittain",
     "desktop.result.partialNotTyped": "Osittainen, ei lisätty",
     "desktop.result.processing": "Käsitellään",
-    "desktop.usage.step3": "Lopeta painamalla uudelleen. Tarkista teksti. Vahvista Enterillä tai peru Escillä.",
+    "desktop.usage.step3": "Lisää teksti painamalla uudelleen. Korjaa tekstiä nuolinäppäimillä tai välilyönnillä.",
     "desktop.tray.stop": "Lopeta tallennus",
     "desktop.tray.cancel": "Peruuta",
     "desktop.tray.copyLast": "Kopioi viimeisin tulos",

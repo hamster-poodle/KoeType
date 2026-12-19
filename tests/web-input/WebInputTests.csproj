@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <StartupObject>WebInputTests</StartupObject>
+    <KoeTypeSrc Condition="'$(KoeTypeSrc)' == ''">$(MSBuildThisFileDirectory)..\..\src</KoeTypeSrc>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(KoeTypeSrc)\..\spelling\Spelling.csproj" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.3.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <Compile Include="$(KoeTypeSrc)\*.cs;$(KoeTypeSrc)\Desktop\*.cs;$(KoeTypeSrc)\Engine\*.cs" />
+    <EmbeddedResource Include="$(KoeTypeSrc)\Desktop\Locales\*.json" LogicalName="KoeType.Locales.%(Filename).json" />
+    <EmbeddedResource Include="$(KoeTypeSrc)\..\preview\press-key\locales.json" LogicalName="KoeType.Locales.shared.json" />
+  </ItemGroup>
+</Project>

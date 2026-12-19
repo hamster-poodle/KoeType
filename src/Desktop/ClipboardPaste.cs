@@ -50,14 +50,15 @@ namespace KoeType.Desktop
         /// <param name="readerProcessIds">Processes whose clipboard read counts as the paste.</param>
         /// <param name="preflight">Runs right before the paste key; returns a reason to stop, or null.</param>
         /// <param name="sendPaste">Sends the paste key once; true when the key press reached the input queue.</param>
-        public static Task<PasteOutcome> RunAsync(string text, IntPtr targetWindow, uint[] readerProcessIds, Func<string?> preflight, Func<bool> sendPaste)
+        /// <param name="readBack">Read-only check for a confirmed edit while the clipboard is still ours.</param>
+        public static Task<PasteOutcome> RunAsync(string text, IntPtr targetWindow, uint[] readerProcessIds, Func<string?> preflight, Func<bool> sendPaste, Func<bool>? readBack)
         {
             TaskCompletionSource<PasteOutcome> completion = new TaskCompletionSource<PasteOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
             Thread thread = new Thread(() =>
             {
                 try
                 {
-                    Session session = new Session(text, targetWindow, readerProcessIds, preflight, sendPaste);
+                    Session session = new Session(text, targetWindow, readerProcessIds, preflight, sendPaste, readBack);
                     completion.TrySetResult(session.Run());
                 }
                 catch (Exception ex) { completion.TrySetException(ex); }
@@ -84,6 +85,7 @@ namespace KoeType.Desktop
             private readonly uint[] readers;
             private readonly Func<string?> preflight;
             private readonly Func<bool> sendPaste;
+            private readonly Func<bool>? readBack;
 
             private OwnerWindow? owner;
             private bool pasteSent;
@@ -93,13 +95,14 @@ namespace KoeType.Desktop
             private bool replacedByOther;
             private bool emptyingSelf;
 
-            public Session(string text, IntPtr targetWindow, uint[] readers, Func<string?> preflight, Func<bool> sendPaste)
+            public Session(string text, IntPtr targetWindow, uint[] readers, Func<string?> preflight, Func<bool> sendPaste, Func<bool>? readBack)
             {
                 this.text = text;
                 this.targetWindow = targetWindow;
                 this.readers = readers;
                 this.preflight = preflight;
                 this.sendPaste = sendPaste;
+                this.readBack = readBack;
             }
 
             public PasteOutcome Run()
@@ -151,7 +154,15 @@ namespace KoeType.Desktop
                     if (stop == null)
                     {
                         Pump(0);
-                        stop = replacedByOther ? "クリップボードが別の内容に変わったため、入力していません。" : preflight();
+                        // UI Automation can enqueue a browser edit. Keep servicing
+                        // this clipboard owner until acquisition has finished.
+                        if (replacedByOther) stop = "クリップボードが別の内容に変わったため、入力していません。";
+                        else
+                        {
+                            var check = Task.Run(preflight);
+                            while (!check.IsCompleted) Pump(3);
+                            stop = check.GetAwaiter().GetResult();
+                        }
                         if (stop == null && Native.GetClipboardOwner() != owner.Handle)
                             stop = "クリップボードが別の内容に変わったため、入力していません。";
                     }
@@ -171,11 +182,11 @@ namespace KoeType.Desktop
                         return new PasteOutcome(PasteStatus.NotPasted, "入力先がキー操作を受け付けませんでした。", restore);
                     }
 
-                    WaitForRead();
+                    bool verified = WaitForRead();
                     restore = Restore(snapshot);
                     modified = false;
 
-                    if (renderedByTarget)
+                    if (renderedByTarget || verified)
                     {
                         return new PasteOutcome(PasteStatus.Pasted, null, restore);
                     }
@@ -209,7 +220,7 @@ namespace KoeType.Desktop
                 }
             }
 
-            private void WaitForRead()
+            private bool WaitForRead()
             {
                 long sentAt = Environment.TickCount64;
                 while (!rendered && !replacedByOther)
@@ -218,7 +229,7 @@ namespace KoeType.Desktop
                     if (waited >= HungReadTimeoutMs ||
                         (waited >= ReadTimeoutMs && !(targetWindow != IntPtr.Zero && Native.IsHungAppWindow(targetWindow))))
                     {
-                        return;
+                        return false;
                     }
 
                     Pump(20);
@@ -226,14 +237,21 @@ namespace KoeType.Desktop
 
                 if (rendered && !replacedByOther)
                 {
-                    // A read by the target is the paste; one by another process is weaker evidence, so wait longer.
+                    // A browser may have an anonymous clipboard reader. Once
+                    // the edit is visible we can release the clipboard at once.
                     int grace = renderedByTarget ? TargetReadGraceMs : OtherReadGraceMs;
-                    long left = renderedAt + grace - Environment.TickCount64;
-                    if (left > 0)
+                    long deadline = renderedAt + grace;
+                    while (!replacedByOther && Environment.TickCount64 < deadline)
                     {
-                        Pump((int)left);
+                        if (readBack == null) { Pump(grace); break; }
+                        var check = Task.Run(readBack);
+                        while (!check.IsCompleted && !replacedByOther && Environment.TickCount64 < deadline) Pump(4);
+                        if (!check.IsCompleted) break;
+                        if (check.Result) return true;
+                        Pump(20);
                     }
                 }
+                return false;
             }
 
             private ClipboardRestore Restore(ClipboardSnapshot snapshot)

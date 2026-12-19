@@ -40,13 +40,12 @@ namespace KoeType.Desktop
         public static InsertOutcome Unconfirmed(string reason, int total) => new InsertOutcome(ResultStatus.Unconfirmed, 0, total, reason);
     }
 
-    /// <summary>
-    /// Inserts the finished text in one operation at the current selection, only when the start target is still in
-    /// front. Standard edit controls get one undoable EM_REPLACESEL; everything else gets a single paste.
-    /// Neither goes through the IME, so the text cannot be reordered or reconverted. Never sends Enter/Tab.
-    /// </summary>
+    internal sealed record Replacement(DictationRange Range, string Expected, Func<bool> IsCurrent);
+
+    /// <summary>One guarded edit or paste. A correction must still own the entire dictated range.</summary>
     internal static class TextInsertion
     {
+        internal const int PasteMarker = 0x4B6F6554;
         private const ushort VK_V = 0x56;
         private const uint MAPVK_VK_TO_VSC = 0;
         private static readonly int InputSize = Marshal.SizeOf<INPUT>();
@@ -94,7 +93,9 @@ namespace KoeType.Desktop
             Task<FocusedElementInfo?> startFocusTask,
             int hotkeyVirtualKey,
             CancellationToken cancellation,
-            Action? onInputDispatched = null)
+            Action? onInputDispatched = null,
+            Action<DictationRange?>? captureRange = null,
+            Replacement? replacement = null)
         {
             if (start.IsEmpty)
             {
@@ -153,7 +154,22 @@ namespace KoeType.Desktop
 
             try
             {
-                return await InsertAsync(text, start, startFocus, hotkeyVirtualKey, cancellation, onInputDispatched).ConfigureAwait(true);
+                DictationRange? range = replacement?.Range;
+                if (captureRange != null)
+                {
+                    // Range support is optional. A slow accessibility provider must
+                    // not prevent a normal, guarded first insertion.
+                    try
+                    {
+                        range = await Task.Run(() => DictationRange.Capture(start, startFocus))
+                            .WaitAsync(TimeSpan.FromMilliseconds(600), cancellation);
+                    }
+                    catch (TimeoutException) { }
+                    catch (OperationCanceledException) { return InsertOutcome.Failed("取り消したため、入力していません。"); }
+                    captureRange(range);
+                }
+                return await InsertAsync(text, start, startFocus, hotkeyVirtualKey, cancellation,
+                    onInputDispatched, replacement, range).ConfigureAwait(true);
             }
             finally
             {
@@ -161,9 +177,15 @@ namespace KoeType.Desktop
             }
         }
 
-        private static async Task<InsertOutcome> InsertAsync(string text, TargetSnapshot start, FocusedElementInfo? startFocus, int hotkeyVirtualKey, CancellationToken cancellation, Action? onInputDispatched)
+        private static async Task<InsertOutcome> InsertAsync(string text, TargetSnapshot start, FocusedElementInfo? startFocus,
+            int hotkeyVirtualKey, CancellationToken cancellation, Action? onInputDispatched, Replacement? replacement, DictationRange? range)
         {
-            string? problem = StillSameTarget(start, hotkeyVirtualKey, cancellation);
+            const string changed = "入力欄の選択が変わったため、入力していません。";
+            string? Check() => replacement?.IsCurrent() == false ? changed : StillSameTarget(start, hotkeyVirtualKey, cancellation);
+            bool Select() => replacement == null || replacement.Range.Select(replacement.Expected, text.Length, () => Check() == null);
+            string? CheckSelection() => replacement != null && !replacement.Range.IsSelected(replacement.Expected) ? changed : Check();
+            void Restore() => replacement?.Range.RestoreCaret(replacement.Expected);
+            string? problem = Check();
             if (problem != null)
             {
                 return InsertOutcome.Failed(problem);
@@ -172,9 +194,14 @@ namespace KoeType.Desktop
             IntPtr field = start.FocusWindow;
             if (EditControlInsertion.IsStandardEdit(field))
             {
-                EditInsertResult edit = await Task.Run(() => EditControlInsertion.TryReplaceSelection(field, text,
-                    () => StillSameTarget(start, hotkeyVirtualKey, cancellation),
-                    () => NotifyDispatched(onInputDispatched))).ConfigureAwait(true);
+                EditInsertResult edit = await Task.Run(() =>
+                {
+                    if (!Select()) return new EditInsertResult(EditInsertStatus.Refused, reason: changed);
+                    var result = EditControlInsertion.TryReplaceSelection(field, text, CheckSelection,
+                        () => NotifyDispatched(onInputDispatched));
+                    if (result.Status is EditInsertStatus.Refused or EditInsertStatus.NotApplicable) Restore();
+                    return result;
+                }).ConfigureAwait(true);
                 switch (edit.Status)
                 {
                     case EditInsertStatus.Inserted:
@@ -187,6 +214,7 @@ namespace KoeType.Desktop
                         return InsertOutcome.Unconfirmed(edit.Reason ?? "入力先を確認してください。", text.Length);
                 }
 
+                if (replacement != null) return InsertOutcome.Failed(changed);
                 // NotApplicable: nothing was changed, so the paste route below is safe.
             }
 
@@ -208,21 +236,22 @@ namespace KoeType.Desktop
                 {
                     // Multiple browser fields share one HWND. Recheck the focused UIA element after
                     // clipboard preparation, as close as possible to the single paste gesture.
-                    string? stop = StillSameTarget(start, hotkeyVirtualKey, cancellation);
+                    string? stop = Check();
                     if (stop != null) return stop;
                     var nowFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(600)).GetAwaiter().GetResult();
                     refusal = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
                     if (refusal != null) return refusal.Reason;
                     if (nowFocus?.RuntimeId is not { Length: > 0 })
                         return "入力欄を再確認できなかったため、入力していません。";
-                    return StillSameTarget(start, hotkeyVirtualKey, cancellation);
+                    if (!Select()) return changed;
+                    return Check();
                 },
                 () =>
                 {
-                    bool sent = SendPasteKey();
+                    bool sent = CheckSelection() == null && SendPasteKey();
                     if (sent) NotifyDispatched(onInputDispatched);
                     return sent;
-                }).ConfigureAwait(true);
+                }, range == null ? null : () => range.Matches(text)).ConfigureAwait(true);
 
             string? note = paste.Reason;
             if (paste.Restore == ClipboardRestore.Failed)
@@ -234,6 +263,7 @@ namespace KoeType.Desktop
                 case PasteStatus.Unknown:
                     return InsertOutcome.Unconfirmed(note ?? "入力先を確認してください。", text.Length);
                 default:
+                    if (replacement != null) await Task.Run(Restore);
                     if (refusal?.OfferCopy == true && note != null) return InsertOutcome.Blocked(note);
                     return InsertOutcome.Failed(note ?? "入力していません。");
             }
@@ -326,6 +356,7 @@ namespace KoeType.Desktop
                     {
                         wVk = (ushort)vk,
                         wScan = scan,
+                        dwExtraInfo = PasteMarker,
                         dwFlags = up ? KEYEVENTF_KEYUP : 0,
                     },
                 },

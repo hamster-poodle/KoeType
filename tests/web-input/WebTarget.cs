@@ -1,0 +1,121 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using KoeType.Desktop;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+// This process owns the editor. The parent can reset the fixture, switch focus
+// or read DOM state; it never supplies script or writes the transcription.
+internal static class WebTarget
+{
+    private const string Page = """
+        <!doctype html><html lang="ja"><meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+        <style>textarea,div{display:block;width:90%;height:64px;margin:18px;border:1px solid #555;font:22px sans-serif}</style>
+        <textarea id="plain" aria-label="textarea" spellcheck="false"></textarea>
+        <div id="rich" contenteditable="true" role="textbox" aria-label="contenteditable" spellcheck="false"></div>
+        <script>
+        const fields = [document.querySelector('textarea'), document.querySelector('div')];
+        let field, other, enters, arrows, appearances, duplicate, refuse;
+        document.addEventListener("paste", e => {
+           if (refuse && e.target === field) e.preventDefault();
+        });
+        const text = el => el.tagName === 'TEXTAREA' ? el.value : el.innerText;
+        function focusAt(el, offset) {
+          el.focus();
+          if (el.tagName === 'TEXTAREA') el.setSelectionRange(offset, offset);
+          else getSelection().collapse(el.firstChild || el, offset);
+        }
+        function prepare(selected) {
+          const value = selected ? '前😀旧後' : '';
+          if (field === fields[0]) field.value = value;
+          else field.textContent = value;
+          focusAt(field, selected ? 3 : 0);
+          if (selected) {
+            if (field === fields[0]) field.setSelectionRange(3,4);
+            else getSelection().extend(field.firstChild,4);
+          }
+        }
+        function reset(index) {
+          field = fields[index]; other = fields[1-index];
+          fields[0].value = fields[1].textContent = '前後';
+          enters = arrows = appearances = 0; duplicate = refuse = false;
+          focusAt(field, 1);
+        }
+        function change() {
+          const value = '前橋と箸。後';
+          if (field === fields[0]) field.value = value;
+          else field.textContent = value;
+          focusAt(field, value.length - 1);
+        }
+        document.addEventListener('keydown', e => {
+          if (e.key === 'Enter') enters++;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') arrows++;
+        }, true);
+        document.addEventListener('input', e => {
+          if (e.target !== field) return;
+          const value = text(field);
+          if (value.includes('橋と橋。') && !value.includes('続')) appearances++;
+          if (value.split('橋と橋。').length > 2) duplicate = true;
+        }, true);
+        function state() {
+          return {Active: document.hasFocus() ? document.activeElement.id : '',
+                  Value: text(field), Other: text(other), Enters: enters, Arrows: arrows,
+                  Selected: field === fields[0] ? field.selectionEnd - field.selectionStart : getSelection().toString().length,
+                  Appearances: appearances, Duplicate: duplicate};
+        }
+        </script></html>
+        """;
+
+    internal static int Run(string profile)
+    {
+        using var form = new Form { Text = "KoeType WebInputTests", Width = 620, Height = 310 };
+        using var view = new WebView2 { Dock = DockStyle.Fill };
+        form.Controls.Add(view);
+        int result = 1;
+        form.Shown += async (_, _) =>
+        {
+            try
+            {
+                var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profile);
+                await view.EnsureCoreWebView2Async(environment);
+                var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                view.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess);
+                view.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
+                view.NavigateToString(Page);
+                if (!await loaded.Task) throw new IOException("Local fixture navigation failed");
+                form.Activate();
+                NativeMethods.SetForegroundWindow(form.Handle);
+                view.Focus();
+                Console.WriteLine(form.Handle.ToInt64());
+                using var input = new StreamReader(Console.OpenStandardInput());
+                // Never wait for the parent's next command on the WebView2 UI thread.
+                while (await Task.Run(input.ReadLine) is { } command)
+                {
+                    if (command == "quit") { result = 0; break; }
+                    string script = command switch
+                    {
+                        "plain" => "reset(0); state()",
+                        "rich" => "reset(1); state()",
+                        "empty" => "prepare(false); state()",
+                        "selected" => "prepare(true); state()",
+                        "end" => "focusAt(field, 2); state()",
+                        "changed" => "change(); state()",
+                        "moved" => "focusAt(field, 1); state()",
+                        "refuse" => "refuse = true; state()",
+                        "switch" => "focusAt(other, 1); state()",
+                        "read" => "state()",
+                        _ => throw new InvalidDataException(command)
+                    };
+                    Console.WriteLine(await view.ExecuteScriptAsync(script));
+                }
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            finally { if (!form.IsDisposed) form.Close(); }
+        };
+        Application.Run(form);
+        return result;
+    }
+}

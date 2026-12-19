@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "仅输入了一部分",
     "desktop.result.partialNotTyped": "仅部分识别，未输入",
     "desktop.result.processing": "处理中",
-    "desktop.usage.step3": "再按一次停止录音。核对全文后，按 Enter 确认，按 Esc 取消。",
+    "desktop.usage.step3": "再按一次输入文字。需要修改时，按方向键或空格键。",
     "desktop.tray.stop": "停止录音",
     "desktop.tray.cancel": "取消",
     "desktop.tray.copyLast": "复制最后的结果",

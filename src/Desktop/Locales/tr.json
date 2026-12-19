@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Kısmen yazıldı",
     "desktop.result.partialNotTyped": "Kısmi, yazılmadı",
     "desktop.result.processing": "İşleniyor",
-    "desktop.usage.step3": "Durdurmak için tekrar basın. Metni gözden geçirin. Onaylamak için Enter, iptal etmek için Esc tuşuna basın.",
+    "desktop.usage.step3": "Metni eklemek için tekrar basın. Düzeltmek için ok tuşlarını veya boşluk tuşunu kullanın.",
     "desktop.tray.stop": "Kaydı durdur",
     "desktop.tray.cancel": "İptal",
     "desktop.tray.copyLast": "Son sonucu kopyala",

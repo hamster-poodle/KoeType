@@ -288,9 +288,10 @@ namespace KoeType.Desktop
             return (Native.GetAsyncKeyState(vk) & 0x8000) != 0;
         }
 
-        private static class Native
+        internal static class Native
         {
             public const int WH_KEYBOARD_LL = 13;
+            public const int WH_MOUSE_LL = 14;
             public const int HC_ACTION = 0;
             public const int WM_KEYDOWN = 0x0100;
             public const int WM_KEYUP = 0x0101;

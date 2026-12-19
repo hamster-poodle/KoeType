@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.8/KoeType-1.0.1-beta.8-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a><br>
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.8/HamType-KoeType-Windows-x64.zip">キーボード入力も使う方へ：HamType ＋ KoeType セット版</a>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.9/KoeType-1.0.1-beta.9-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a><br>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.9/HamType-KoeType-Windows-x64.zip">キーボード入力も使う方へ：HamType ＋ KoeType セット版</a>
 </p>
 
 <p align="center">
@@ -13,11 +13,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/dictation.svg" width="450" alt="録音キーで開始 → もう一度押して見直す → Enterで確定">
+  <img src="docs/readme/dictation.svg" width="450" alt="録音キーを押す → 話す → もう一度押すと入力欄に表示">
 </p>
 
 <p align="center">
-  <kbd>Copilot</kbd> で録音開始 → <kbd>Copilot</kbd> で見直し → <kbd>Enter</kbd> で入力
+  <kbd>Copilot</kbd> で録音、もう一度押して入力。<br>
+  そのまま続きを打てます。直すときだけ <kbd>←</kbd> <kbd>→</kbd> や <kbd>Space</kbd> で再変換。
 </p>
 
 <p align="center">

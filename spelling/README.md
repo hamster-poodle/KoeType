@@ -26,12 +26,15 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
   Local kana restoration and model scoring do not consume that lookup budget.
 - `WindowsCandidates.ReviewAsync` keeps the original offsets and combines
   automatic choices with other words in the transcription. Candidate zero is
-  the initial display. Normal review visits only `ReviewWord.Prompt` spans;
-  explicit Space review visits all selectable words. `ManualAsync` (or `Menu`
+  the spelling inserted immediately. After a verified insertion, the first
+  conversion key opens the menu. `ManualAsync` (or `Menu`
   with an existing lookup) merges the displayed spelling, personal choices and
   Windows candidates. For a kana reading, hiragana and katakana come first.
   Locate the displayed spelling by value in this menu; retain the pre-review
-  spelling for learning after successful insertion.
+  spelling for learning when the user accepts a verified correction.
+- `ConversionNavigation.Move` and `Cycle` are shared by typing and dictation.
+  Left starts with the last selectable word and Right with the first. Space
+  opens the first of several words or advances a single word's candidates.
 - `assets.json` pins the two files to put in the model directory. Regenerate
   them with `prepare.py`, and recalibrate `NameContext.g.cs` with
   `calibrate_names.py` when changing the model. The weights are external to
@@ -48,6 +51,9 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
 
 From KoeType, run `dotnet run -c Release --project tests/spelling -- app/models`
 and `dotnet run -c Release --project tests/direct-input -- app/models`.
+Run `dotnet run -c Release --project tests/web-input` separately to check
+Windows WebView2 textareas and contenteditable fields. Both input tests
+use their own foreground windows and isolated dictionaries.
 Set `KOETYPE_DEPTH_PCM` to a 16 kHz mono signed PCM16 file of
 「深度モデルと地震の震度です。」 to include actual speech recognition in the
 isolated field test.

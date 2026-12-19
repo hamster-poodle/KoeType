@@ -1,27 +1,21 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using Hamster.Spelling;
 
 namespace KoeType.Desktop;
 
-// Both the temporary line and the strip are drawn above the other app. Its actual selection
-// is untouched until all decisions have been made and TextInsertion verifies the target again.
+// Only open on demand. Show the last verified edit, without taking focus from the field.
 internal sealed class SpellingStrip : Form
 {
     private const TextFormatFlags Flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
         TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
     private readonly string original;
     private readonly ReviewWord[] slots;
-    private readonly HashSet<int> loaded = [];
     private readonly int[] picks;
-    private readonly WindowsCandidates candidates;
     private readonly SpellingKeys keys;
     private readonly Rectangle? anchor;
     private readonly Rectangle area;
@@ -33,13 +27,12 @@ internal sealed class SpellingStrip : Form
     private string leftText = "", rightText = "", before = "", after = "";
     private bool moving;
 
-    public SpellingStrip(string original, ReviewWord[] slots, int[] picks, WindowsCandidates candidates,
+    public SpellingStrip(string original, ReviewWord[] slots, int[] picks,
         SpellingKeys keys, TargetSnapshot target, Rectangle? anchor)
     {
         this.original = original;
         this.slots = slots;
         this.picks = picks;
-        this.candidates = candidates;
         this.keys = keys;
         this.anchor = anchor;
         area = (anchor.HasValue ? Screen.FromRectangle(anchor.Value) : Screen.FromHandle(target.Foreground)).WorkingArea;
@@ -71,39 +64,6 @@ internal sealed class SpellingStrip : Form
     // Only the words in scope get underlines, candidate lookups and navigation.
     private bool InReview(int i) => slots[i].Selectable;
 
-    public async Task<InsertOutcome?> PromptAsync(CancellationToken cancellation)
-    {
-        int[] selectable = Enumerable.Range(0, slots.Length).Where(InReview).ToArray();
-        if (selectable.Length == 0) selectable = [0]; // Literal text also waits for Enter.
-        await SelectWordAsync(selectable[0], cancellation);
-        if (!keys.CheckTarget()) return keys.Failure;
-        Show();
-        Update();
-        keys.Showing = true;
-        int position = 0;
-        while (keys.CheckTarget())
-        {
-            var key = await keys.NextAsync(cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            if (key == Keys.Enter)
-            {
-                moving = true;
-                // Keep the registration until the physical key is released:
-                // auto-repeat in the target app could otherwise send a message.
-                while (NativeMethods.IsKeyDown((int)Keys.Enter)) await Task.Delay(15, cancellation);
-                return keys.CheckTarget() ? null : keys.Failure;
-            }
-            int delta = key is Keys.Left or Keys.Up ? -1 : 1;
-            if (selectable.Length > 1 && key is Keys.Left or Keys.Right)
-            {
-                position = (position + delta + selectable.Length) % selectable.Length;
-                await SelectWordAsync(selectable[position], cancellation);
-            }
-            else MoveBy(delta);
-        }
-        return keys.Failure;
-    }
-
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -114,19 +74,12 @@ internal sealed class SpellingStrip : Form
         base.Dispose(disposing);
     }
 
-    private async Task SelectWordAsync(int next, CancellationToken cancellation)
+    public void Display(int next)
     {
         moving = true;
         pressed = -1;
         var current = slots[next];
-        if (current.Reading.Length > 0 && loaded.Add(next))
-        {
-            string selected = current.Candidates[picks[next]];
-            var menu = await candidates.ManualAsync(current.Reading, selected, current.Candidates).WaitAsync(cancellation);
-            current = slots[next] = current with { Candidates = menu };
-            picks[next] = Array.IndexOf(menu, selected);
-        }
-        cancellation.ThrowIfCancellationRequested();
+        bool sameWord = active == next;
         active = next;
         string preview = CorrectionDictionary.Compose(original, slots, picks);
         int start = current.Start;
@@ -142,9 +95,15 @@ internal sealed class SpellingStrip : Form
             Math.Max(Px(74), current.Candidates.Max(w => WidthOf(w, bold)) + Px(34)));
         edge = cell * current.Candidates.Count + Px(10) > limit ? Px(30) : 0;
         count = Math.Min(current.Candidates.Count, Math.Max(1, (limit - 2 * edge - Px(10)) / cell));
-        first = Math.Max(0, Index - count + 1);
+        first = Math.Clamp(sameWord ? first : 0, Index - count + 1, Index);
         tray = new Rectangle(0, Px(41), count * cell + 2 * edge + Px(10), Px(48));
         Arrange();
+        if (!Visible)
+        {
+            keys.Menu = Handle;
+            Show();
+        }
+        Update();
         moving = false;
     }
 
@@ -203,14 +162,6 @@ internal sealed class SpellingStrip : Form
         Invalidate();
     }
 
-    private void MoveBy(int delta)
-    {
-        int length = slots[active].Candidates.Count;
-        picks[active] = (Index + length + delta) % length;
-        first = Math.Clamp(first, Index - count + 1, Index);
-        Arrange();
-    }
-
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x0021) { m.Result = 3; return; } // WM_MOUSEACTIVATE: MA_NOACTIVATE
@@ -238,11 +189,9 @@ internal sealed class SpellingStrip : Form
         int hit = Hit(e.Location);
         if (hit != pressed) return;
         pressed = -1;
-        if (hit >= 0)
-        {
-            MoveBy(hit - Index);
-        }
-        else if (hit < -1) MoveBy(hit == -2 ? -1 : 1);
+        if (hit >= 0) keys.Click(active, hit);
+        else if (hit < -1) keys.Click(active, ConversionNavigation.Cycle(Index,
+            slots[active].Candidates.Count, hit == -2 ? -1 : 1));
     }
 
     protected override void OnPaint(PaintEventArgs e)

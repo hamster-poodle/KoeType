@@ -5,7 +5,7 @@ namespace Hamster.Spelling;
 // different length. ReviewAsync puts the initial spelling first, before the
 // user opens the word's menu.
 public sealed record ReviewWord(int Start, string Source, IReadOnlyList<string> Candidates,
-    string Reading, bool Prompt = false) : Slot(Start, Source, Candidates)
+    string Reading) : Slot(Start, Source, Candidates)
 {
     public bool Selectable => Reading.Length != 0 || Candidates.Count > 1;
 }
@@ -119,7 +119,7 @@ public sealed partial class WindowsCandidates
             // Keep ranked personal choices ahead of the remaining homophones.
             var forms = rank.Select(p => slot.Candidates[p]).Union(registered ?? [])
                 .Union(slot.Candidates).ToArray();
-            result.Add(new(slot.Start, slot.Source, forms, reading, rank.Length > 1));
+            result.Add(new(slot.Start, slot.Source, forms, reading));
         }
         return result.ToArray();
     }

@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "أُدرج جزئيًا",
     "desktop.result.partialNotTyped": "جزئي، لم يُدرج",
     "desktop.result.processing": "قيد المعالجة",
-    "desktop.usage.step3": "اضغط مجددًا للإيقاف. راجع النص ثم اضغط Enter للتأكيد أو Esc للإلغاء.",
+    "desktop.usage.step3": "اضغط مجددًا لإدراج النص. للتصحيح، استخدم مفاتيح الأسهم أو مفتاح المسافة.",
     "desktop.tray.stop": "إيقاف التسجيل",
     "desktop.tray.cancel": "إلغاء",
     "desktop.tray.copyLast": "نسخ آخر نتيجة",

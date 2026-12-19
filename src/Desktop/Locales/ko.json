@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "일부만 입력됨",
     "desktop.result.partialNotTyped": "일부만 인식, 입력 안 됨",
     "desktop.result.processing": "처리 중",
-    "desktop.usage.step3": "다시 눌러 녹음 중지. 전체 내용을 검토한 후 Enter로 확정, Esc로 취소",
+    "desktop.usage.step3": "다시 눌러 텍스트 입력. 수정할 때는 방향키나 스페이스바 사용",
     "desktop.tray.stop": "녹음 중지",
     "desktop.tray.cancel": "취소",
     "desktop.tray.copyLast": "마지막 결과 복사",

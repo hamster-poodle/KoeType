@@ -70,11 +70,11 @@ internal static class AutomaticSpellingTests
             expect(delayed == heard && await Decide("使用書") == "仕様書",
                 "multiple stalled lookups cannot starve registered choices or reuse an earlier result");
             using var cancel = new CancellationTokenSource();
-            var interrupted = controller.ChooseSpellingAsync(heard, TargetSnapshot.Capture(),
-                Task.FromResult<FocusedElementInfo?>(null), cancel.Token);
+            var interrupted = controller.AutomaticAsync(heard, controller.Dictionary.Index, true, cancel.Token);
             cancel.Cancel();
-            expect((await interrupted.WaitAsync(TimeSpan.FromSeconds(2))).Failure?.Status == ResultStatus.NotInserted,
-                "cancel while Windows lookups are pending");
+            var partial = await interrupted.WaitAsync(TimeSpan.FromSeconds(2));
+            expect(partial == null || partial.Text == heard && partial.Slots.Count == 0,
+                "cancelled lookup returns at most the registered pass for this utterance");
             recovery = Decide(heard);
         }
         finally

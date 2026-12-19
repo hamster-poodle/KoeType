@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Chèn được một phần",
     "desktop.result.partialNotTyped": "Một phần, chưa chèn",
     "desktop.result.processing": "Đang xử lý",
-    "desktop.usage.step3": "Nhấn lại để dừng. Xem lại văn bản. Nhấn Enter để xác nhận hoặc Esc để hủy.",
+    "desktop.usage.step3": "Nhấn lại để chèn văn bản. Để sửa, dùng các phím mũi tên hoặc phím cách.",
     "desktop.tray.stop": "Dừng ghi âm",
     "desktop.tray.cancel": "Hủy",
     "desktop.tray.copyLast": "Sao chép kết quả cuối",

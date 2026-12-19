@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "只輸入了一部分",
     "desktop.result.partialNotTyped": "僅部分辨識，未輸入",
     "desktop.result.processing": "處理中",
-    "desktop.usage.step3": "再按一次停止錄音。核對全文後，按 Enter 確認，按 Esc 取消。",
+    "desktop.usage.step3": "再按一次輸入文字。需要修改時，按方向鍵或空白鍵。",
     "desktop.tray.stop": "停止錄音",
     "desktop.tray.cancel": "取消",
     "desktop.tray.copyLast": "複製最後的結果",

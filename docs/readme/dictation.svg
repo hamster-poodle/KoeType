@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="450" height="100" viewBox="0 0 450 100" role="img">
-  <title>録音キーで開始、もう一度押して見直し、Enterで確定</title>
+  <title>録音キーを押す、話す、もう一度押すと入力欄に表示</title>
   <style>
     .ink { fill: #302923 }
     @media (prefers-color-scheme: dark) { .ink { fill: #fff7e9 } }
@@ -29,8 +29,8 @@
   <text x="356" y="43" fill="#302923" font-family="Georgia, serif" font-size="24">Aa</text>
   <path d="M393 24v22" stroke="#cc4937" stroke-width="2.8" stroke-linecap="round"/>
   <g class="ink" font-family="'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif" font-size="18" font-weight="600" text-anchor="middle">
-    <text x="73" y="86">押して話す</text>
-    <text x="225" y="86">再度押して確認</text>
-    <text x="377" y="86">Enterで確定</text>
+    <text x="73" y="86">録音キーを押す</text>
+    <text x="225" y="86">話す</text>
+    <text x="377" y="86">再度押して入力</text>
   </g>
 </svg>

@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Windows.Automation;
+using static System.Windows.Automation.Text.TextPatternRangeEndpoint;
+using Hamster.Spelling;
+using KoeType;
+using KoeType.Desktop;
+using NAudio.Wave;
+
+internal static class WebInputTests
+{
+    private const string Heard = "橋と橋。", Edited = "橋とハシ。";
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        if (args is ["--target", var profile])
+        {
+            Console.OutputEncoding = new UTF8Encoding(false);
+            return WebTarget.Run(profile);
+        }
+        UiLanguage.Apply("ja");
+        int result = 1;
+        using var context = new ApplicationContext();
+        using var start = new System.Windows.Forms.Timer { Interval = 1 };
+        start.Tick += async (_, _) =>
+        {
+            start.Stop();
+            try { await Run(); result = 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            finally { context.ExitThread(); }
+        };
+        start.Start();
+        Application.Run(context);
+        return result;
+    }
+
+    private static async Task Run()
+    {
+        string folder = Directory.CreateTempSubdirectory("koetype-web-").FullName;
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(Environment.ProcessPath!)
+            {
+                ArgumentList = { "--target", Path.Combine(folder, "WebView2") },
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true,
+                StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
+            }) ?? throw new InvalidOperationException("Cannot launch the WebView2 test field");
+            try
+            {
+                NativeMethods.AllowSetForegroundWindow(process.Id);
+                var handle = await process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+                if (!long.TryParse(handle, out long hwnd)) throw new IOException("WebView2 initialization failed");
+                if (NativeMethods.GetWindowThreadProcessId((IntPtr)hwnd, out var pid) == 0 || pid != process.Id)
+                    throw new IOException("Unexpected WebView2 test window");
+                if (NativeMethods.GetForegroundWindow() != (IntPtr)hwnd)
+                {
+                    // Same non-printing key-up as the native field test.
+                    var up = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
+                    up.U.ki.wVk = 0xff;
+                    up.U.ki.dwFlags = NativeMethods.KEYEVENTF_KEYUP;
+                    NativeMethods.SendInput(1, [up], Marshal.SizeOf<NativeMethods.INPUT>());
+                    NativeMethods.SetForegroundWindow((IntPtr)hwnd);
+                    for (int i = 0; i < 40 && NativeMethods.GetForegroundWindow() != (IntPtr)hwnd; i++)
+                        await Task.Delay(25);
+                }
+                var page = new Page(process, (IntPtr)hwnd);
+                foreach (string field in new[] { "rich", "plain" })
+                foreach (string test in new[] { "review", "continue", "switch", "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
+                {
+                    Console.WriteLine($"RUN {field} / {test}");
+                    await Check(page, field, test, Path.Combine(folder, $"{field}-{test}.json"));
+                    Console.WriteLine($"PASS {field} / {test}");
+                }
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    try
+                    {
+                        await process.StandardInput.WriteLineAsync("quit");
+                        await process.WaitForExitAsync().WaitAsync(Timeout);
+                    }
+                    finally
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                            await process.WaitForExitAsync().WaitAsync(Timeout);
+                        }
+                    }
+                }
+            }
+            if (process.ExitCode != 0) throw new IOException($"WebView2 child exited {process.ExitCode}");
+        }
+        finally
+        {
+            // The WebView2 runtime can briefly hold files after the last control closes.
+            for (int i = 0; ; i++)
+            {
+                try { Directory.Delete(folder, recursive: true); break; }
+                catch (Exception ex) when (i < 100 && ex is IOException or UnauthorizedAccessException)
+                { await Task.Delay(100); }
+            }
+        }
+    }
+
+    private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected, int Appearances, bool Duplicate);
+
+    private sealed class Page(Process child, IntPtr window)
+    {
+        private IntPtr focus;
+
+        public async Task<State> Read(string command = "read")
+        {
+            await child.StandardInput.WriteLineAsync(command);
+            var line = await child.StandardOutput.ReadLineAsync().WaitAsync(Timeout);
+            return JsonSerializer.Deserialize<State>(line ?? throw new EndOfStreamException())
+                ?? throw new InvalidDataException("Missing DOM state");
+        }
+
+        public void Guard(State state, string field, bool sending = false)
+        {
+            var now = TargetSnapshot.Capture();
+            if (child.HasExited || now.ProcessId != child.Id || now.Foreground != window || now.InMenu ||
+                !NativeMethods.IsChild(window, now.FocusWindow) || state.Active != field ||
+                (focus != IntPtr.Zero && focus != now.FocusWindow) ||
+                (sending && (Control.ModifierKeys != Keys.None || NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) ||
+                NativeMethods.IsKeyDown(NativeMethods.VK_RWIN))))
+                throw new InvalidOperationException($"Lost dedicated field: {state.Active}, hwnd={now.FocusWindow}, expected={focus}, " +
+                    $"child={NativeMethods.IsChild(window,now.FocusWindow)}, pid={now.ProcessId}/{child.Id}, " +
+                    $"window={now.Foreground}/{window}, menu={now.InMenu}, modifiers={Control.ModifierKeys}");
+            focus = now.FocusWindow;
+        }
+
+        public async Task Press(string field, Keys key, DictationController controller, bool armed = true)
+        {
+            var state = await Read();
+            if (controller.Phase != DictationPhase.Idle || controller.CanReconvert != armed)
+                throw new InvalidOperationException($"Reconversion ended before {key}");
+            var down = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
+            if (key == Keys.Packet)
+            {
+                // A literal continuation, independent of the user's IME mode and keyboard layout.
+                down.U.ki.dwFlags = 4; // KEYEVENTF_UNICODE
+                down.U.ki.wScan = '続';
+            }
+            else down.U.ki.wVk = (ushort)key;
+            var up = down;
+            up.U.ki.dwFlags |= NativeMethods.KEYEVENTF_KEYUP;
+            Guard(state, field, sending: true);
+            if (NativeMethods.SendInput(2, [down, up], Marshal.SizeOf<NativeMethods.INPUT>()) != 2)
+                throw new InvalidOperationException($"Could not send {key}");
+        }
+    }
+
+    private static SpellingStrip? Strip => Application.OpenForms.OfType<SpellingStrip>().SingleOrDefault(s => s.Visible);
+
+    private static async Task Check(Page page, string field, string test, string path)
+    {
+        var dictionary = new CorrectionDictionary(path);
+        if (!dictionary.Available || dictionary.Entries.Count != 0) throw new InvalidDataException(path);
+        using var keys = new HotkeyManager();
+        using var indicator = new RecordingIndicator();
+        var history = new ResultHistory();
+        var settings = new DesktopSettings { MuteWhileRecording = false };
+        using var controller = new DictationController(new Recording(), null, keys, indicator, history,
+            () => settings, dictionary, Task.FromResult<SpellingModel?>(null));
+
+        async Task Expect(string active, string value, string transcript, bool armed, string? selected = null)
+        {
+            var watch = Stopwatch.StartNew();
+            State state;
+            do
+            {
+                state = await page.Read();
+                page.Guard(state, active);
+                if (state.Other != "前後" || state.Enters != 0 || state.Arrows != 0 || state.Duplicate || state.Appearances > 1)
+                    throw new InvalidOperationException($"Unexpected page input: {state}");
+                if (state.Value == value && state.Appearances == 1 && state.Selected == 0 &&
+                    controller.Phase == DictationPhase.Idle && controller.CanReconvert == armed &&
+                    history.Items.Count == 1 && history.Latest is { Status: ResultStatus.Inserted } latest &&
+                    latest.Text == transcript &&
+                    (selected == null ? Strip == null : Strip is { ContainsFocus: false } strip &&
+                        strip.AccessibleDescription == selected)) return;
+                await Task.Delay(25);
+            } while (watch.Elapsed < Timeout);
+            throw new TimeoutException($"Expected {value}, selected={selected}, armed={armed}; got {state}, " +
+                $"{controller.Phase}, armed={controller.CanReconvert}, strip={Strip?.AccessibleDescription}, " +
+                $"history={history.Latest?.Text}/{history.Latest?.Status}, {history.Latest?.Note} {controller.LastNotice}");
+        }
+
+        var start = await page.Read(field);
+        if (start.Value != "前後" || start.Other != "前後") throw new InvalidDataException(start.ToString());
+        if (test is "empty" or "selected" or "end") start = await page.Read(test);
+        string prefix = test switch { "empty" => "", "selected" => "前😀", "end" => "前後", _ => "前" };
+        string suffix = test is "empty" or "end" ? "" : "後";
+        string text = prefix + Heard + suffix, edited = prefix + Edited + suffix;
+        page.Guard(start, field);
+        // Wait for the accessibility tree to reflect the test fixture reset.
+        // WebView2 publishes selection updates independently of script results.
+        var ready = Stopwatch.StartNew();
+        while (true)
+        {
+            if (await Task.Run(() => Ready(field, start.Value, prefix, test == "selected" ? "旧" : ""))) break;
+            if (ready.Elapsed >= Timeout) throw new TimeoutException("WebView2 did not publish the initial caret");
+            page.Guard(await page.Read(), field);
+            await Task.Delay(25);
+        }
+        page.Guard(await page.Read(), field, sending: true);
+        controller.HandleHotkey();
+        if (controller.Phase != DictationPhase.Recording) throw new InvalidOperationException(controller.LastNotice);
+        page.Guard(await page.Read(), field);
+        controller.HandleHotkey();
+        await Expect(field, text, Heard, true);
+        switch (test)
+        {
+            case "end":
+            case "empty":
+            case "selected":
+            case "review":
+                await page.Press(field, Keys.Left, controller);
+                await Expect(field, text, Heard, true, "橋");
+                await page.Press(field, Keys.Up, controller);
+                await Expect(field, edited, Edited, true, "ハシ");
+                await page.Press(field, Keys.Enter, controller);
+                await Expect(field, edited, Edited, false);
+                // Allow a leaked Enter to run its DOM handler before resetting the fixture.
+                await Task.Delay(120);
+                await Expect(field, edited, Edited, false);
+                break;
+            case "continue":
+                await page.Press(field, Keys.Packet, controller);
+                await Expect(field, $"前{Heard}続後", Heard, false);
+                break;
+            case "switch":
+                await page.Read("switch");
+                await Expect(field == "plain" ? "rich" : "plain", $"前{Heard}後", Heard, false);
+                break;
+            case "refuse":
+            case "interrupt":
+                await page.Press(field, Keys.Left, controller);
+                await Expect(field, text, Heard, true, "橋");
+                await page.Read("refuse");
+                await page.Press(field, Keys.Up, controller);
+                if (test == "interrupt")
+                {
+                    var timer = Stopwatch.StartNew();
+                    while (true)
+                    {
+                        var state = await page.Read();
+                        page.Guard(state, field);
+                        if (state.Selected == Heard.Length) break;
+                        if (timer.Elapsed >= Timeout) throw new TimeoutException("No pending selection");
+                        await Task.Delay(1);
+                    }
+                }
+                else await Expect(field, text, Heard, false);
+                await page.Press(field, Keys.Packet, controller, armed: test == "interrupt");
+                await Expect(field, $"前{Heard}続後", Heard, false);
+                if (dictionary.Entries.Count != 0) throw new Exception("Learned a rejected paste");
+                break;
+            case "changed":
+            case "moved":
+                await page.Press(field, Keys.Left, controller);
+                await Expect(field, text, Heard, true, "橋");
+                var modified = await page.Read(test);
+                await page.Press(field, Keys.Up, controller);
+                await Expect(field, modified.Value, Heard, false);
+                if (dictionary.Entries.Count != 0) throw new Exception("Learned an unverified change");
+                break;
+        }
+    }
+
+    private static bool Ready(string field, string value, string prefix, string selection)
+    {
+        var e = AutomationElement.FocusedElement;
+        if (e?.Current.HasKeyboardFocus != true || e.Current.AutomationId != field ||
+            !e.TryGetCurrentPattern(TextPattern.Pattern, out var text) ||
+            !e.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) ||
+            ((ValuePattern)pattern).Current.Value != value) return false;
+        var provider = (TextPattern)text;
+        var ranges = provider.GetSelection();
+        if (ranges.Length != 1 || ranges[0].GetText(2) != selection) return false;
+        var left = ranges[0].Clone();
+        left.MoveEndpointByRange(End, left, Start);
+        left.MoveEndpointByRange(Start, provider.DocumentRange, Start);
+        return left.GetText(10) == prefix;
+    }
+
+    private sealed class Recording : IDictationService
+    {
+        public IReadOnlySet<string> SpeechLanguages { get; } = new HashSet<string> { "ja" };
+        public IReadOnlyList<string> Engines => ["cohere"];
+        public DictationCapture Start(string? language, bool mute) => new(new Microphone(), (_, _) => Heard);
+    }
+
+    private sealed class Microphone : IWaveIn
+    {
+        public WaveFormat WaveFormat { get; set; } = new(16000, 16, 1);
+        public event EventHandler<WaveInEventArgs>? DataAvailable;
+        public event EventHandler<StoppedEventArgs>? RecordingStopped;
+        public void StartRecording()
+        {
+            var samples = Enumerable.Repeat((byte)32, 32000).ToArray();
+            DataAvailable?.Invoke(this, new WaveInEventArgs(samples, samples.Length));
+        }
+        public void StopRecording() => Task.Run(() => RecordingStopped?.Invoke(this, new StoppedEventArgs()));
+        public void Dispose() { }
+    }
+}

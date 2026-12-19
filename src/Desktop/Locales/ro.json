@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Inserat parțial",
     "desktop.result.partialNotTyped": "Parțial, neinserat",
     "desktop.result.processing": "Se procesează",
-    "desktop.usage.step3": "Apăsați din nou pentru a opri înregistrarea. Verificați textul. Enter pentru confirmare, Esc pentru anulare.",
+    "desktop.usage.step3": "Apăsați din nou pentru a insera textul. Pentru corecturi, folosiți tastele săgeată sau bara de spațiu.",
     "desktop.tray.stop": "Opriți înregistrarea",
     "desktop.tray.cancel": "Anulează",
     "desktop.tray.copyLast": "Copiază ultimul rezultat",

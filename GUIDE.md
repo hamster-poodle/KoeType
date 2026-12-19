@@ -12,7 +12,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 1. [ダウンロード](README.md)でWindows版を選び、ZIPを「すべて展開」でフォルダごと展開します。
 2. 展開した `KoeType`（同梱版は `HamType-KoeType`）フォルダの `KoeType.exe` を起動します。モデルと.NET 10は同梱済みです。`VCRUNTIME140` や `MSVCP140` が見つからない場合は、Microsoftの [Visual C++ x64 ランタイム](https://aka.ms/vs/17/release/vc_redist.x64.exe) をインストールしてください。
-3. メモ帳の入力欄で **Copilotキー** を押し、話したあとでもう一度押します。認識結果を見直し、**Enter** で確定、**Esc** で取り消します。Copilotキーがない場合は **設定 → 録音キー** で別のキーを選べます。
+3. メモ帳の入力欄で **Copilotキー** を押し、話したあとでもう一度押すと、文が入力されます。Copilotキーがない場合は **設定 → 録音キー** で別のキーを選べます。
 
 マイクの利用が拒否されたときは、Windowsの「設定 → プライバシーとセキュリティ → マイク」で、デスクトップアプリのマイクアクセスをオンにしてください。Windows版1.0.1 Beta 1以降はこの画面が自動で開きます。許可したらもう一度録音キーを押してください。
 
@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.8-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.9-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
@@ -52,8 +52,9 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 1. メモ帳やチャットなど、文章を書きたい入力欄にカーソルを置きます。
 2. **録音キー（標準は Copilot キー）** を押して話します。
-3. 話し終わったら **録音キー** をもう一度押し、表示された文を見直します。
-4. **Enter** で文全体を入力します。直すときは **← →** で語を選び、**↑ ↓** で表記を変えます。取り消しは **Esc** です。
+3. 話し終わったら **録音キー** をもう一度押します。文が入力欄に表示されたら、そのまま続きを打つか、次の録音を始められます。Enterは不要です。
+
+録音や認識の途中で取り消すには **Esc** を押します。入力後に表記を直すには、続けて入力する前に **← →** または **Space** を押します。
 
 録音中は赤いランプがゆっくり明滅し、白いマイクが台座の上で左右に揺れます。静かなときは小さく、声が入ると揺れが大きくなり、横の音波も明るくなります。録音を確定してから入力まで約 0.3 秒以上かかるときだけ、同じ位置にリングが回ります。Windows のアニメーションをオフにすると、録音中は静止したマイクとランプ、入力待ちは 3 点で表示します。
 
@@ -64,7 +65,7 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 通知領域の KoeType アイコンから「設定」と「履歴」を開けます。「使い方」は設定内の3手順です。
 
 - **録音キー：**「設定」→「録音キー」の一覧から選ぶか、「キーを押して指定…」を選び、使いたいキーを押します。既定に戻すには同じ一覧で「Copilot キー（既定）」を選びます。**F1〜F24** は単独でも使えます。文字・数字・Space には Ctrl・Alt・Win のどれかを組み合わせます。Esc で取り消せます。他のアプリと競合した場合は元のキーを保持します。
-- **表示言語：** 地球儀の横で「システム設定に従う」（既定）または音声入力に対応する14言語から選べます。中国語の簡体字・繁体字はシステムの表示言語に合わせます。表示言語を変えても、話す言語は変わりません。
+- **表示言語：** 地球儀の横で「システム設定に従う」（既定）または表示したい言語を選べます。表示言語を変えても、話す言語は変わりません。
 - **話す言語：** 設定の「話す言語」は「自動判別」が既定です。対応言語を指定することもできます。1回の録音で選択を固定し、設定変更は次の録音から使います。
 - **自動起動：**「設定」→「サインイン時に自動起動」をオンにすると、次回からは通知領域で待機します。ウィンドウを閉じても、選んだ録音キーは使えます。
 
@@ -78,21 +79,24 @@ Windows版で「話す言語」が **自動判別** または **日本語** の�
 
 ### 声で入力した文の変換を選ぶ（Windows）
 
-録音キーをもう一度押すと、毎回、確定前に文を見直せます。候補を選べる語には下線が付きます。候補がないときも **Enter** を押すまで入力されません。時間制限はありません。
+入力直後に **←** で最後の語、**→** で最初の語の候補が開きます。HamTypeと同じ操作で、選んだ表記がその場で入力欄に反映されます。カーソルを移すか次の入力を始めると、再変換は終了します。
 
 読みのある語は、候補の左端が**ひらがな**、その隣が**カタカナ**です。「橋」なら「はし」「ハシ」「橋」…と並び、「橋」が選ばれた状態で開きます。**↑** 1回で「ハシ」、もう1回で「はし」を選べます。
 
 | キー | 操作 |
 | --- | --- |
-| **← / →** | 下線を前の語／次の語へ移す |
+| **← / →** | 候補を開き、前の語／次の語へ移る |
 | **Space / ↓** | 次の候補に変える |
 | **Shift + Space / ↑** | 前の候補に戻す |
-| **Enter** | 文全体を一度だけ入力する |
-| **Esc** | 入力を取り消し、認識した文を履歴に残す |
+| **続きの文字を打つ** | 表記を確定し、続きを入力する |
+| **Enter** | 再変換を確定して終える |
+| **Esc** | 再変換を取り消し、最初に入力した表記に戻す |
 
-たとえば「橋と橋。」なら、**→** で後ろの「橋」に移り、**↓** で「箸」を選んで **Enter**。ほかの語に移っても、選んだ表記は残ります。下線が1つなら **← / →** でも候補を選べます。
+たとえば「橋と橋。」なら、**←** で後ろの「橋」を選び、**↓** で「箸」に変えます。ほかの語に移っても、選んだ表記は残ります。候補を開くときに **Space** を押すと、語が複数なら先頭を選び、1つなら次の候補に進みます。語が1つのときは、開いたあと **← / →** でも候補を選べます。
 
-入力が完了すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更は登録されません。
+続きを打つか **Enter** で確定すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更は登録されません。
+
+再変換は、入力した文とカーソル位置をWindowsから確認できる欄で使えます。確認できない欄では、入力した文をそのまま残します。候補がないときや再変換が終了したあと、EnterやSpaceは入力先のアプリで通常どおり動作します。
 
 ### 履歴から誤変換を直す
 
@@ -104,7 +108,7 @@ Windows版で「話す言語」が **自動判別** または **日本語** の�
 
 長い日本語の文がひらがなだけで認識された場合は、端末内の辞書で単語の区切りを探し、漢字かな交じりの文に戻します。短い挨拶はそのまま入力します。
 
-Windowsでは候補を直接クリックしても確定できます。Macでは **← →** で候補を選び、**Enter** で順に決めます。Windowsの候補の判定が間に合わないときも、先に選べた要注意語は反映します。
+Windowsでは候補をクリックしても表記を変更できます。Macでは **← →** で候補を選び、**Enter** で順に決めます。Windowsの候補の判定が間に合わないときも、先に選べた要注意語は反映します。
 
 **履歴を探す：** Windows版の設定または履歴で **Ctrl + F** を押し、探したい言葉を入力します。**↑ / ↓** で検索結果を選び、**Enter** で本文へ移動します。**Esc** で検索を閉じます。検索対象は起動中の直近20件です。
 
@@ -137,13 +141,13 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 - **Windows x64 (beta):** Run `KoeType.exe`. The default recording key is **Copilot**. If your keyboard lacks this key, open KoeType in the notification area and choose **Settings → Recording key**. Press **Esc** to cancel a recording.
 - **Mac (Apple Silicon, macOS 14+, development build):** Move `KoeType.app` to Applications, open it, and allow Microphone and Accessibility access. The default shortcut is **Control + Option + Space**. This build is not notarized.
 
-Place the cursor in a text field. Press the recording shortcut, speak, then press it again to stop. On Windows, review the result and press **Enter** to insert it. KoeType does not send your message. If the text does not reach its field, open **History** to copy it.
+Place the cursor in a text field. Press the recording shortcut, speak, then press it again. On Windows, the text appears in the field. Keep typing or start another recording without pressing Enter. KoeType does not send your message. If the text does not reach its field, open **History** to copy it.
 
 **Speech language** defaults to **Auto-detect**. Choose a language to use it for the entire recording. The display language is independent of the speech language.
 
 On Windows, **Auto-detect** and **Japanese** use the same local model and Japanese dictionary as HamType to resolve common homophones before insertion. No registration is needed. The apps share **Words to review** for names, dialect and technical terms.
 
-On Windows, use **← / →** to move between underlined words, **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. Press **Enter** to insert the whole sentence once, or **Esc** to cancel and keep the transcription in **History**. After successful insertion, manual changes join the shared **Words to review**. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
+On Windows, press **←** to start with the last word or **→** to start with the first. Use **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. Keep typing or press **Enter** to accept changes and save them in the shared **Words to review**. Press **Esc** to restore the initial spelling. Corrections are available only while KoeType can verify the inserted text and caret position. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
 
 The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
 
@@ -172,7 +176,7 @@ Windows x64、[.NET 10 SDK（x64）](https://dotnet.microsoft.com/download/dotne
 
 モデルの発表日・変換元・再配布条件は [THIRD_PARTY.md](THIRD_PARTY.md) を参照してください。Windows版の第三者ライセンスは `KoeType.exe` と同じ階層の `licenses` および `native\licenses` にあります。
 
-通常ビルド後、`dotnet run -c Release --project tests/spelling -- app/models` で表記の自動選択を試験できます。Windowsでは `dotnet run -c Release --project tests/direct-input -- app/models` で専用のテストウィンドウを前面に出し、実際に入力します。ほかのテストは `dotnet run -c Release --project tests/recording-mute` で実行できます。`history-model`、`history-wheel`、`words-review` も同じ形式です。実音声の試験にはPowerShell 7.6以降で `.\tests\multilingual-dictation.ps1 -SamplesDirectory <transcribe.cpp v0.6.0のsamplesディレクトリ>` を使用します。
+通常ビルド後、`dotnet run -c Release --project tests/spelling -- app/models` で表記の自動選択を試験できます。Windowsでは `dotnet run -c Release --project tests/direct-input -- app/models` で標準の入力欄を、`dotnet run -c Release --project tests/web-input` でWebView2の入力欄を試験できます。専用のウィンドウを前面に出して入力するので、1つずつ実行してください。ほかのテストは `dotnet run -c Release --project tests/recording-mute` で実行できます。`history-model`、`history-wheel`、`words-review` も同じ形式です。実音声の試験にはPowerShell 7.6以降で `.\tests\multilingual-dictation.ps1 -SamplesDirectory <transcribe.cpp v0.6.0のsamplesディレクトリ>` を使用します。
 
 ### Mac
 

@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Inserido em parte",
     "desktop.result.partialNotTyped": "Parcial, não inserido",
     "desktop.result.processing": "Processando",
-    "desktop.usage.step3": "Pressione de novo para parar. Revise o texto. Enter para confirmar, Esc para cancelar.",
+    "desktop.usage.step3": "Pressione de novo para inserir o texto. Para corrigir, use as setas ou a barra de espaço.",
     "desktop.tray.stop": "Parar gravação",
     "desktop.tray.cancel": "Cancelar",
     "desktop.tray.copyLast": "Copiar o último resultado",

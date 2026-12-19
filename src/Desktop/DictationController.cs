@@ -17,8 +17,6 @@ namespace KoeType.Desktop
         Inserting,
     }
 
-    internal sealed record SpellingDecision(string Text, InsertOutcome? Failure = null, ManualCorrection[]? Corrections = null);
-
     /// <summary>
     /// One dictation at a time: hotkey → DictationService.Start → Stop/Cancel → result → guarded typing or copy fallback.
     /// The microphone is opened only inside Start() and released by the service when the capture ends.
@@ -37,6 +35,8 @@ namespace KoeType.Desktop
         private readonly Task<SpellingModel?> spelling;
         private readonly WindowsCandidates candidates = new();
         private SpellingKeys? spellingKeys;
+        private Reconversion? conversion;
+        internal bool CanReconvert => conversion?.Active == true;
         // Each stage can serve the current utterance while one expired call unwinds.
         // Slow Windows lookups must never occupy the registered-word workers.
         private readonly SemaphoreSlim registeredWorkers = new(2, 2);
@@ -115,6 +115,7 @@ namespace KoeType.Desktop
             switch (Phase)
             {
                 case DictationPhase.Idle:
+                    conversion?.Finish(accept: false);
                     Begin();
                     break;
                 case DictationPhase.Recording:
@@ -177,6 +178,7 @@ namespace KoeType.Desktop
 
             Cancel();
             disposed = true;
+            conversion?.Finish(accept: false);
             ReleaseSpellingKeys();
             _ = Task.WhenAll([spelling, stopChoices.CancelAsync(), ..pendingChoices]).ContinueWith(_ =>
             {
@@ -392,30 +394,7 @@ namespace KoeType.Desktop
                     insertCancellation = cancellation;
                     try
                     {
-                        var decision = await ChooseSpellingAsync(text, state.Target, startFocus, cancellation.Token, speechLanguage).ConfigureAwait(true);
-                        ReleaseSpellingKeys();
-                        if (disposed || cancellation.IsCancellationRequested)
-                        {
-                            outcome = InsertOutcome.Failed("取り消したため、入力していません。");
-                        }
-                        else if (decision.Failure != null)
-                        {
-                            outcome = decision.Failure;
-                        }
-                        else
-                        {
-                            text = decision.Text;
-                            if (result.Text != text)
-                            {
-                                result.Text = text;
-                                history.NotifyChanged();
-                            }
-
-                            outcome = await TextInsertion.RunAsync(text, state.Target, startFocus, recordingKey, cancellation.Token, () => OnInputDispatched(state)).ConfigureAwait(true);
-                            if (outcome.Status == ResultStatus.Inserted && decision.Corrections is { Length: > 0 } changes &&
-                                !Dictionary.TryLearn(changes))
-                                DesktopLog.Info("確定した表記を要注意語に保存できませんでした。");
-                        }
+                        outcome = await InsertResultAsync(result, state, startFocus, speechLanguage, cancellation.Token);
                     }
                     catch (Exception ex)
                     {
@@ -535,16 +514,20 @@ namespace KoeType.Desktop
             return hasKanji;
         }
 
-        // Ranking chooses the initial spelling. Only review can authorize insertion.
-        internal async Task<SpellingDecision> ChooseSpellingAsync(string text, TargetSnapshot target,
-            Task<FocusedElementInfo?> startFocus, CancellationToken cancellation, string? speechLanguage = null)
+        // Insert the ranked text once. Only a verified range can be edited afterwards.
+        private async Task<InsertOutcome> InsertResultAsync(DictationResult result, MarkState state,
+            Task<FocusedElementInfo?> startFocus, string? speechLanguage, CancellationToken cancellation)
         {
+            string text = result.Text;
+            var keys = spellingKeys!;
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation, keys.Lost);
+            var token = lifetime.Token;
+            var cancelled = InsertOutcome.Failed("取り消したため、入力していません。");
             Dictionary.Refresh();
             var dictionary = Dictionary.Index;
             bool japanese = JapaneseResult(text, speechLanguage);
-            var plan = await AutomaticAsync(text, dictionary, japanese, cancellation);
-            if (disposed || cancellation.IsCancellationRequested) return new(text, InsertOutcome.Failed("取り消したため、入力していません。"));
-            if (spellingKeys?.Failure is { } lost) return new(text, lost);
+            var plan = await AutomaticAsync(text, dictionary, japanese, token);
+            if (disposed || token.IsCancellationRequested) return keys.Failure ?? cancelled;
 
             // The Japanese dictionary works even while the model is loading.
             if (plan == null)
@@ -552,44 +535,54 @@ namespace KoeType.Desktop
                 var matches = dictionary.FindMatches(text);
                 plan = new(text, matches, matches.Select(m => new[] { Math.Max(0, m.Candidates.ToList().IndexOf(m.Source)) }).ToArray());
             }
-            using var temporary = spellingKeys == null ? new SpellingKeys(target, startFocus) : null;
-            temporary?.PrepareReview();
-            var keys = spellingKeys ?? temporary!;
-            if (keys.Failure != null) return new(text, keys.Failure);
-            using var reviewing = CancellationTokenSource.CreateLinkedTokenSource(cancellation, keys.Lost);
-            var token = reviewing.Token;
+            ReviewWord[] slots;
             try
             {
-                var words = candidates.ReviewAsync(plan, dictionary, japanese, token);
-                var original = await startFocus.WaitAsync(token);
-                var anchor = new TaskCompletionSource<TypingAnchor?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var focus = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(700),
-                    (element, info) => anchor.TrySetResult(IndicatorPlacement.Probe(element, info, target, preferCaret: true))).WaitAsync(token);
-                var now = TargetSnapshot.Capture();
-                var failure = TargetGuard.Check(target, original, now, focus);
-                if (failure != null) return new(text, failure);
-                if (!keys.CanConfirm) return new(text, InsertOutcome.Failed("入力していません。"));
-                var win32 = IndicatorPlacement.FromWin32(now);
-                if (win32.Caret == null && !anchor.Task.IsCompleted)
-                    await Task.WhenAny(anchor.Task, Task.Delay(75, token));
-                var position = IndicatorPlacement.Choose(win32, anchor.Task.IsCompletedSuccessfully ? anchor.Task.Result : null, target, preferCaret: true);
-                var slots = await words.WaitAsync(token);
-                if (slots.Length == 0) slots = [new(0, plan.Text, [plan.Text], "")];
-                // Opening a word reorders its menu; learn from the pre-review spelling.
-                var initial = slots.Select(s => s.Candidates[0]).ToArray();
-                var picks = new int[slots.Length];
-                using var strip = new SpellingStrip(plan.Text, slots, picks, candidates, keys, target, position);
-                HideMark();
-                failure = await strip.PromptAsync(token);
-                if (failure != null) return new(text, failure);
-                token.ThrowIfCancellationRequested();
-                var changes = slots.Select((s, i) => new ManualCorrection(s.Reading, initial[i], s.Candidates[picks[i]]))
-                    .Where(c => c.Reading.Length != 0 && c.Before != c.After).ToArray();
-                return new(CorrectionDictionary.Compose(plan.Text, slots, picks), Corrections: changes);
+                slots = await candidates.ReviewAsync(plan, dictionary, japanese, token).WaitAsync(token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                return new(text, keys.Failure ?? InsertOutcome.Failed("取り消したため、入力していません。"));
+                return keys.Failure ?? cancelled;
+            }
+            if (!keys.CheckTarget() || token.IsCancellationRequested) return keys.Failure ?? cancelled;
+            result.Text = CorrectionDictionary.Compose(plan.Text, slots, new int[slots.Length]);
+            bool selectable = slots.Any(s => s.Selectable);
+            DictationRange? range = null;
+            void Dispatched()
+            {
+                OnInputDispatched(state);
+                // A browser can already show the text while its clipboard is being restored.
+                ui?.Post(_ => keys.AfterDispatch(selectable && range != null), null);
+            }
+            var outcome = await TextInsertion.RunAsync(result.Text, state.Target, startFocus, recordingKey, token,
+                Dispatched, captured => range = captured);
+            if (disposed || token.IsCancellationRequested || outcome.Status is not (ResultStatus.Inserted or ResultStatus.Unconfirmed))
+                return keys.Failure != null && outcome.Status == ResultStatus.NotInserted ? keys.Failure : outcome;
+            keys.AfterDispatch(selectable && range != null);
+            if (range == null || !await range.MatchesAsync(result.Text))
+                return outcome;
+            // A WebView clipboard reader may belong to a different process.
+            // Readback at the exact insertion position is stronger evidence.
+            if (outcome.Status == ResultStatus.Unconfirmed)
+                outcome = InsertOutcome.Success(result.Text.Length, UiLanguage.WithoutUnconfirmedNote(outcome.Reason));
+            if (selectable && keys.Active && !disposed)
+            {
+                spellingKeys = null; // Transfer just this range, without holding up the next recording.
+                conversion = new Reconversion(plan.Text, slots, candidates, keys, range, state.Target, startFocus,
+                    result, history, Dictionary);
+                _ = WatchConversionAsync(conversion);
+            }
+            return outcome;
+        }
+
+        private async Task WatchConversionAsync(Reconversion current)
+        {
+            try { await current.RunAsync(); }
+            catch (Exception ex) { DesktopLog.Error("再変換", ex); }
+            finally
+            {
+                current.Finish(accept: false);
+                if (ReferenceEquals(conversion, current)) conversion = null;
             }
         }
 
@@ -622,7 +615,7 @@ namespace KoeType.Desktop
             LastNotice = notice;
             if (phase == DictationPhase.Transcribing)
             {
-                spellingKeys?.PrepareReview();
+                spellingKeys?.ProtectDuringRecognition();
                 if (indicator.Visible) indicator.Hide();
                 // One deadline from recording stop through insertion. Cancel already retired the mark.
                 if (mark is MarkState state && ui != null)

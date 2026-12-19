@@ -42,7 +42,7 @@
     "desktop.result.partlyTyped": "Teilweise eingefügt",
     "desktop.result.partialNotTyped": "Teilweise erkannt, nicht eingefügt",
     "desktop.result.processing": "Wird verarbeitet",
-    "desktop.usage.step3": "Zum Stoppen erneut drücken. Text prüfen. Mit Enter bestätigen, mit Esc abbrechen.",
+    "desktop.usage.step3": "Erneut drücken, um den Text einzufügen. Zum Korrigieren Pfeiltasten oder Leertaste nutzen.",
     "desktop.tray.stop": "Aufnahme beenden",
     "desktop.tray.cancel": "Abbrechen",
     "desktop.tray.copyLast": "Letztes Ergebnis kopieren",

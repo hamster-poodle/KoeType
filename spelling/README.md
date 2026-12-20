@@ -37,9 +37,10 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
   Windows candidates. For a kana reading, hiragana and katakana come first.
   Locate the displayed spelling by value in this menu; retain the pre-review
   spelling for learning when the user accepts a verified correction.
-- `ConversionNavigation.Move` and `Cycle` are shared by typing and dictation.
-  Left starts with the last selectable word and Right with the first. Space
-  opens the first of several words or advances a single word's candidates.
+- Typing and dictation share `ConversionNavigation.Move`, `Cycle` and `FirstRow`.
+  Left and Right only navigate words, starting at the last and first respectively.
+  Down/Space and Up/Shift+Space cycle forward and back in the vertical list.
+  With several words the first press opens the first word without changing it.
 - `assets.json` pins the two files to put in the model directory. Regenerate
   them with `prepare.py`, and recalibrate `NameContext.g.cs` with
   `calibrate_names.py` when changing the model. The weights are external to

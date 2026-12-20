@@ -136,6 +136,21 @@ internal static class DirectInputTests
 
     private static void Rules(string folder)
     {
+        foreach (int dpi in new[] { 96, 120, 144, 192 })
+        {
+            int Px(int n) => (int)Math.Round(n * dpi / 96d);
+            var area = new Rectangle(-1920, -150, 1920, 1080);
+            var size = new Size(Px(380), Px(41) + 7 * Px(34) + 2 * Px(5));
+            var top = new Rectangle(area.Left, area.Top, 1, Px(20));
+            var bottom = new Rectangle(area.Right - 1, area.Bottom - Px(20), 1, Px(20));
+            var below = SpellingStrip.Place(area, top, size, Px(3), Px(6));
+            var above = SpellingStrip.Place(area, bottom, size, 0, Px(6));
+            Expect(area.Contains(below) && area.Contains(above) && below.Top > top.Bottom && above.Bottom < bottom.Top,
+                $"candidate window fits both monitor edges at {dpi} dpi");
+        }
+        Expect(ConversionNavigation.FirstRow(6, 17) == 0 && ConversionNavigation.FirstRow(7, 17) == 7 &&
+            ConversionNavigation.FirstRow(16, 17) == 10 && ConversionNavigation.FirstRow(4, 5) == 0,
+            "seven-row candidate pages keep the last page full");
         string path = Path.Combine(folder, "rules.json");
         var dictionary = new CorrectionDictionary(path);
         Expect(dictionary.FindMatches("吸収").Count == 0, "an empty dictionary finds nothing");
@@ -484,8 +499,14 @@ internal static class DirectInputTests
             current = changed ?? current;
             try
             {
-                await Until(() => VisibleStrip()?.AccessibleDescription == selected && Read(output) == Field(),
+                await Until(() => !controller.CanReconvert || VisibleStrip()?.AccessibleDescription == selected && Read(output) == Field(),
                     $"{key} → {selected} in the actual field: {current}");
+                if (!controller.CanReconvert)
+                {
+                    var now = TargetSnapshot.Capture();
+                    throw new Exception($"Review ended during {key}: editor={now.ProcessId == start.ProcessId}, " +
+                        $"popup process={now.IsOwnProcess}, foreground class={now.ClassName}");
+                }
             }
             catch
             {
@@ -598,7 +619,7 @@ internal static class DirectInputTests
 
         settings.SpeechLanguage = "ja";
         await Record("橋と橋。", "橋と橋。");
-        await Press(Keys.Right, "橋");
+        await Press(Keys.Down, "橋");
         await Press(Keys.Up, "ハシ", "ハシと橋。");
         await Press(Keys.Up, "はし", "はしと橋。");
         await Press(Keys.Right, "橋");
@@ -607,6 +628,34 @@ internal static class DirectInputTests
         await Finish(Keys.Enter);
         typed.Refresh();
         Expect(typed.Index.Candidates("はし", "橋") is ["橋", "はし", "箸"], "both corrections saved together without an intermediate spelling");
+
+        await Record("紙。", "紙。");
+        strip = await Press(Keys.Up, "カミ", "カミ。");
+        var list = strip.Controls.OfType<ListBox>().Single();
+        Expect(list.SelectedIndex == 1 && list.GetItemRectangle(1).Top == list.GetItemRectangle(0).Bottom &&
+            list.Items.Cast<string>().Take(3).SequenceEqual(["かみ", "カミ", "紙"]),
+            "single-word Up opens a vertical list at katakana");
+        int edits = Changes();
+        Key(start, Keys.Right);
+        await Press(Keys.Shift | Keys.Space, "かみ", "かみ。");
+        Key(start, Keys.Left);
+        await Press(Keys.Down, "カミ", "カミ。");
+        Expect(Changes() == edits + 2, "neither horizontal arrow changes a single word");
+        await Press(Keys.Up, "かみ", "かみ。");
+        string lastWord = (string)list.Items[^1]!;
+        await Press(Keys.Up, lastWord, lastWord + "。");
+        Expect(list.TopIndex > 0 && list.ClientRectangle.Contains(list.GetItemRectangle(list.SelectedIndex)),
+            "wrapping to the last candidate displays the final page");
+        int row = list.TopIndex;
+        var hit = list.GetItemRectangle(row);
+        int point = ((hit.Top + hit.Height / 2) << 16) | (hit.Width / 2);
+        SendMessage(list.Handle, 0x0201, 1, point);
+        SendMessage(list.Handle, 0x0202, 0, point);
+        current = list.Items[row] + "。";
+        await Until(() => list.SelectedIndex == row && Read(output) == Field(), "absolute candidate click on the final page");
+        Expect(!strip.ContainsFocus && TargetSnapshot.Capture().FocusWindow == start.FocusWindow && KeysMatch(),
+            "click changes the spelling and leaves focus in the editor");
+        await Finish(Keys.Escape);
 
         await Record("紙。", "紙。");
         Key(start, Keys.Space);
@@ -648,7 +697,9 @@ internal static class DirectInputTests
         const string compound = "画像モデルとE-Sensorの震度。";
         await Record("画像モデルと地震の震度。", compound);
         strip = await Press(Keys.Right, "画像モデル");
-        Expect(strip.AccessibleDescription == "画像モデル" && strip.ClientRectangle.Contains(strip.Cell(2)),
+        list = strip.Controls.OfType<ListBox>().Single();
+        Expect(strip.AccessibleDescription == "画像モデル" && strip.ClientRectangle.Contains(list.Bounds) &&
+            list.ClientRectangle.Contains(list.GetItemRectangle(2)),
             "a long alias leaves room for both kana and the initial compound");
         await Press(Keys.Up, "ガゾウモデル", "ガゾウモデルとE-Sensorの震度。");
         await Press(Keys.Up, "がぞうもでる", "がぞうもでるとE-Sensorの震度。");

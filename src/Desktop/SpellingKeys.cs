@@ -131,9 +131,11 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
 
     private IntPtr OnMouse(int code, IntPtr message, IntPtr data)
     {
-        if (code == Input.HC_ACTION && Active && message.ToInt32() is 0x201 or 0x204 or 0x207 or 0x20B &&
-            (Menu == IntPtr.Zero || WindowFromPoint(Marshal.PtrToStructure<NativeMethods.POINT>(data)) != Menu))
-            Stop(false);
+        if (code == Input.HC_ACTION && Active && message.ToInt32() is 0x201 or 0x204 or 0x207 or 0x20B)
+        {
+            var hit = WindowFromPoint(Marshal.PtrToStructure<NativeMethods.POINT>(data));
+            if (Menu == IntPtr.Zero || (hit != Menu && !NativeMethods.IsChild(Menu, hit))) Stop(false);
+        }
         return Input.CallNextHookEx(IntPtr.Zero, code, message, data);
     }
 

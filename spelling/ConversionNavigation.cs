@@ -4,6 +4,11 @@ public enum ConversionKey { Left, Right, NextClause, PreviousClause, Space, Prev
 
 public static class ConversionNavigation
 {
+    public const int CandidateRows = 7;
+
+    public static int FirstRow(int selected, int count, int rows = CandidateRows) =>
+        Math.Min(selected / rows * rows, Math.Max(0, count - rows));
+
     public static (int First, bool Multiple) Targets<T>(T[] words, Predicate<T> selectable)
     {
         int first = Array.FindIndex(words, selectable);
@@ -27,13 +32,8 @@ public static class ConversionNavigation
         };
         if (key is ConversionKey.Space or ConversionKey.PreviousCandidate)
             return (active, entering && multiple ? 0 : direction);
-        if (key is ConversionKey.Left or ConversionKey.Right)
-        {
-            // Either arrow opens a single word before it starts cycling.
-            if (!multiple) return (active, entering ? 0 : direction);
-            // From the end caret, Right opens the first word; Left wraps to the last.
-            if (entering && key == ConversionKey.Right) return (first, 0);
-        }
+        // From the end caret, Right opens the first word; Left wraps to the last.
+        if (!multiple || (entering && key == ConversionKey.Right)) return (first, 0);
 
         // Explicit clause keys always step from the current (initially first) word.
         do { active = Cycle(active, words.Length, direction); } while (!selectable(words[active]));

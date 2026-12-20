@@ -20,12 +20,12 @@ internal sealed class SpellingStrip : Form
     private readonly Rectangle? anchor;
     private readonly Rectangle area;
     private readonly float scale;
-    private readonly Font normal, bold;
-    private int active = -1, first, count, cell, edge, pressed = -1;
+    private readonly Font normal, bold, candidate, counter, symbol;
+    private readonly CandidateList list;
+    private int active = -1;
     private int Index => picks[active];
     private Rectangle line, tray, underline;
     private string leftText = "", rightText = "", before = "", after = "";
-    private bool moving;
 
     public SpellingStrip(string original, ReviewWord[] slots, int[] picks,
         SpellingKeys keys, TargetSnapshot target, Rectangle? anchor)
@@ -37,16 +37,24 @@ internal sealed class SpellingStrip : Form
         this.anchor = anchor;
         area = (anchor.HasValue ? Screen.FromRectangle(anchor.Value) : Screen.FromHandle(target.Foreground)).WorkingArea;
         scale = NativeMethods.GetScaleForPoint(area.Left + area.Width / 2, area.Top + area.Height / 2);
-        var family = SystemFonts.MessageBoxFont?.FontFamily ?? FontFamily.GenericSansSerif;
-        normal = new Font(family, Px(16), GraphicsUnit.Pixel);
-        bold = new Font(family, Px(17), FontStyle.Bold, GraphicsUnit.Pixel);
+        normal = new Font("Yu Gothic UI", Px(16), GraphicsUnit.Pixel);
+        bold = new Font("Yu Gothic UI", Px(17), FontStyle.Bold, GraphicsUnit.Pixel);
+        candidate = new Font("Yu Gothic UI", Px(17), GraphicsUnit.Pixel);
+        counter = new Font("Segoe UI", Px(12), GraphicsUnit.Pixel);
+        symbol = new Font("Segoe UI Symbol", Px(19), GraphicsUnit.Pixel);
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
-        BackColor = Color.FromArgb(255, 254, 251);
-        AccessibleRole = AccessibleRole.List;
+        BackColor = SystemColors.Window;
+        list = new CandidateList(this)
+        {
+            BorderStyle = BorderStyle.None, IntegralHeight = false, TabStop = false, Cursor = Cursors.Hand,
+            Font = candidate, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Px(34)
+        };
+        list.DrawItem += DrawCandidate;
+        Controls.Add(list);
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -70,14 +78,16 @@ internal sealed class SpellingStrip : Form
         {
             normal.Dispose();
             bold.Dispose();
+            candidate.Dispose();
+            counter.Dispose();
+            symbol.Dispose();
         }
         base.Dispose(disposing);
     }
 
     public void Display(int next)
     {
-        moving = true;
-        pressed = -1;
+        list.Pressed = -1;
         var current = slots[next];
         bool sameWord = active == next;
         active = next;
@@ -88,23 +98,32 @@ internal sealed class SpellingStrip : Form
         leftText = preview[..start];
         rightText = preview[(start + Word(Index).Length)..];
 
-        int limit = Math.Min(area.Width - Px(16), Px(640));
-        // Even a long alias must leave room for both kana and the initial spelling.
-        int minimumCells = current.Reading.Length > 0 ? Math.Min(3, current.Candidates.Count) : 1;
-        cell = Math.Min((limit - 2 * Px(30) - Px(10)) / minimumCells,
-            Math.Max(Px(74), current.Candidates.Max(w => WidthOf(w, bold)) + Px(34)));
-        edge = cell * current.Candidates.Count + Px(10) > limit ? Px(30) : 0;
-        count = Math.Min(current.Candidates.Count, Math.Max(1, (limit - 2 * edge - Px(10)) / cell));
-        first = Math.Clamp(sameWord ? first : 0, Index - count + 1, Index);
-        tray = new Rectangle(0, Px(41), count * cell + 2 * edge + Px(10), Px(48));
-        Arrange();
+        list.BeginUpdate();
+        try
+        {
+            if (!sameWord)
+            {
+                list.Items.Clear();
+                list.Items.AddRange(current.Candidates.ToArray());
+                int width = Math.Clamp(current.Candidates.Max(w => WidthOf(w, candidate)) + Px(86), Px(168), Px(380));
+                tray.Width = Math.Min(width, area.Width - Px(16));
+            }
+            int room = anchor is { } a ? Math.Max(a.Top - area.Top, area.Bottom - a.Bottom) : area.Height;
+            int rows = Math.Clamp((room - Px(47) - 2 * Px(5)) / list.ItemHeight, 1, ConversionNavigation.CandidateRows);
+            tray.Y = Px(41);
+            tray.Height = list.ItemHeight * Math.Min(rows, list.Items.Count) + 2 * Px(5);
+            Arrange();
+            list.Bounds = Rectangle.Inflate(tray, -Px(5), -Px(5));
+            list.SelectedIndex = Index;
+            list.TopIndex = ConversionNavigation.FirstRow(Index, list.Items.Count, rows);
+        }
+        finally { list.EndUpdate(); }
         if (!Visible)
         {
             keys.Menu = Handle;
             Show();
         }
         Update();
-        moving = false;
     }
 
     private int Px(int value) => (int)Math.Round(value * scale);
@@ -141,25 +160,31 @@ internal sealed class SpellingStrip : Form
         after = Fit(rightText, free - WidthOf(before, normal), false);
         int prefix = Px(12) + WidthOf(before, normal);
         int width = prefix + wordWidth + WidthOf(after, normal) + Px(12);
-        int offset = prefix + wordWidth / 2 - (Px(5) + edge + cell / 2);
+        int offset = prefix - Px(15);
         offset = Math.Clamp(offset, width - limit, limit - tray.Width);
         line = new Rectangle(Math.Max(0, -offset), 0, width, Px(36));
         underline = new Rectangle(line.Left + prefix, 0, wordWidth, line.Height);
         tray.X = Math.Max(0, offset);
         int total = Math.Max(line.Right, tray.Right);
-        int x = anchor?.Left - line.Left ?? area.Left + (area.Width - total) / 2;
-        int y = anchor?.Bottom + Px(6) ?? area.Bottom - tray.Bottom - Px(12);
-        if (y + tray.Bottom > area.Bottom && anchor is { } a) y = a.Top - Px(6) - tray.Bottom;
-        Bounds = new Rectangle(Math.Clamp(x, area.Left, area.Right - total),
-            Math.Clamp(y, area.Top, area.Bottom - tray.Bottom), total, tray.Bottom);
+        Bounds = Place(area, anchor, new Size(total, tray.Bottom), line.Left, Px(6));
         using var top = Round(line, Px(9));
-        using var bottom = Round(tray, Px(14));
+        using var bottom = Round(tray, Px(10));
         var shape = new Region(top);
         shape.Union(bottom);
         Region = shape;
         AccessibleName = before + Word(Index) + after;
         AccessibleDescription = Word(Index);
+        list.AccessibleName = Word(Index);
         Invalidate();
+    }
+
+    internal static Rectangle Place(Rectangle area, Rectangle? anchor, Size size, int inset, int gap)
+    {
+        int x = anchor?.Left - inset ?? area.Left + (area.Width - size.Width) / 2;
+        int y = anchor?.Bottom + gap ?? area.Bottom - size.Height - 2 * gap;
+        if (y + size.Height > area.Bottom && anchor is { } a) y = a.Top - gap - size.Height;
+        return new Rectangle(Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - size.Width)),
+            Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - size.Height)), size.Width, size.Height);
     }
 
     protected override void WndProc(ref Message m)
@@ -168,30 +193,53 @@ internal sealed class SpellingStrip : Form
         base.WndProc(ref m);
     }
 
-    internal Rectangle Cell(int i) => new(tray.Left + Px(5) + edge + i * cell, tray.Top + Px(5), cell, tray.Height - 2 * Px(5));
-    private int Hit(Point p)
+    // Native list box accessibility and scrolling, with focus kept in the editor.
+    private sealed class CandidateList(SpellingStrip owner) : ListBox
     {
-        if (!tray.Contains(p)) return -1;
-        if (edge > 0 && p.X < Cell(0).Left) return -2;
-        if (edge > 0 && p.X >= Cell(count - 1).Right) return -3;
-        for (int i = 0; i < count; i++) if (Cell(i).Contains(p)) return first + i;
-        return -1;
+        public int Pressed = -1;
+
+        protected override void WndProc(ref Message m)
+        {
+            switch (m.Msg)
+            {
+                case 0x0021: m.Result = 3; return; // MA_NOACTIVATE
+                case 0x0201: case 0x0203: // WM_LBUTTONDOWN / DBLCLK
+                    Pressed = IndexFromPoint(new Point((int)m.LParam));
+                    return;
+                case 0x0202:
+                    int hit = IndexFromPoint(new Point((int)m.LParam));
+                    if (hit >= 0 && hit == Pressed && owner.keys.CheckTarget()) owner.keys.Click(owner.active, hit);
+                    Pressed = -1;
+                    return;
+            }
+            base.WndProc(ref m);
+        }
     }
 
-    protected override void OnMouseDown(MouseEventArgs e)
+    private void DrawCandidate(object? sender, DrawItemEventArgs e)
     {
-        if (!moving && e.Button == MouseButtons.Left) pressed = Hit(e.Location);
-    }
-
-    protected override void OnMouseUp(MouseEventArgs e)
-    {
-        if (e.Button != MouseButtons.Left || moving || !keys.CheckTarget()) return;
-        int hit = Hit(e.Location);
-        if (hit != pressed) return;
-        pressed = -1;
-        if (hit >= 0) keys.Click(active, hit);
-        else if (hit < -1) keys.Click(active, ConversionNavigation.Cycle(Index,
-            slots[active].Candidates.Count, hit == -2 ? -1 : 1));
+        var g = e.Graphics;
+        g.FillRectangle(SystemBrushes.Window, e.Bounds);
+        if (e.Index < 0 || e.Index >= list.Items.Count) return;
+        bool selected = e.State.HasFlag(DrawItemState.Selected);
+        Color ink = selected ? SystemColors.HighlightText : SystemColors.WindowText;
+        var r = Rectangle.Inflate(e.Bounds, -Px(10), 0);
+        if (selected)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var row = Round(e.Bounds, Px(7));
+            using var brush = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(33, 51, 75));
+            g.FillPath(brush, row);
+            if (!SystemInformation.HighContrast) ink = Color.White;
+            string position = $"{e.Index + 1} / {list.Items.Count}";
+            TextRenderer.DrawText(g, position, counter, r, ink, Flags | TextFormatFlags.Right);
+            r.Width -= Math.Max(Px(56), WidthOf(position, counter) + Px(8));
+        }
+        string word = (string)list.Items[e.Index]!;
+        bool emoji = word is "❗" or "❕" or "‼️" or "⁉️";
+        if (emoji && word != "❕" && !SystemInformation.HighContrast)
+            ink = selected ? Color.FromArgb(255, 105, 100) : Color.FromArgb(213, 46, 46);
+        TextRenderer.DrawText(g, emoji ? word[..1] : word, emoji ? symbol : candidate, r, ink, Flags);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -199,17 +247,19 @@ internal sealed class SpellingStrip : Form
         if (active < 0) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var ink = Color.FromArgb(35, 31, 27);
-        var soft = Color.FromArgb(101, 94, 86);
-        using var border = new Pen(Color.FromArgb(203, 196, 185), Px(1));
+        var ink = SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(25, 36, 56);
+        var soft = SystemInformation.HighContrast ? ink : Color.FromArgb(82, 97, 118);
+        using var border = new Pen(SystemInformation.HighContrast ? ink : Color.FromArgb(203, 210, 220), Px(1));
         using var outline = Round(new Rectangle(line.X, line.Y, line.Width - 1, line.Height - 1), Px(9));
         g.DrawPath(border, outline);
+        using var frame = Round(new Rectangle(tray.X, tray.Y, tray.Width - 1, tray.Height - 1), Px(10));
+        g.DrawPath(border, frame);
         void Draw(string text, Font font, Rectangle rect, Color color) =>
             TextRenderer.DrawText(g, text, font, rect, color, Flags | TextFormatFlags.HorizontalCenter);
         Draw(before, normal, new Rectangle(line.Left + Px(12), 0, WidthOf(before, normal), line.Height), soft);
         Draw(Word(Index), bold, underline, ink);
         Draw(after, normal, new Rectangle(underline.Right, 0, WidthOf(after, normal), line.Height), soft);
-        using var accent = new Pen(Color.FromArgb(195, 66, 45), Px(2));
+        using var accent = new Pen(SystemInformation.HighContrast ? ink : Color.FromArgb(216, 97, 38), Px(2));
         g.DrawLine(accent, underline.Left, Px(31), underline.Right, Px(31));
         using var pending = new Pen(soft, Px(1)) { DashStyle = DashStyle.Dot };
         int start = slots[active].Start + slots[active].Source.Length;
@@ -237,32 +287,6 @@ internal sealed class SpellingStrip : Form
                     underline.Left - WidthOf(before[length..], normal), Px(31));
             start = slots[i].Start;
             length = begin;
-        }
-        using var dark = new SolidBrush(Color.FromArgb(40, 41, 44));
-        using var light = new SolidBrush(Color.FromArgb(255, 250, 240));
-        using var background = Round(tray, Px(14));
-        g.FillPath(dark, background);
-        if (edge > 0)
-        {
-            Draw("‹", bold, new Rectangle(tray.Left, tray.Top, edge, tray.Height), Color.White);
-            Draw("›", bold, new Rectangle(tray.Right - edge, tray.Top, edge, tray.Height), Color.White);
-        }
-        for (int i = 0; i < count; i++)
-        {
-            var r = Cell(i);
-            bool selected = first + i == Index;
-            if (selected)
-            {
-                using var pill = Round(r, Px(10));
-                g.FillPath(light, pill);
-                r.Width -= Px(17);
-                int x = r.Left + (r.Width + Math.Min(r.Width, WidthOf(Word(Index), bold))) / 2 + Px(5);
-                int y = r.Top + r.Height / 2 + Px(2);
-                using var pen = new Pen(soft, 1.5f * scale);
-                g.DrawLines(pen, [new Point(x + Px(11), y - Px(7)), new Point(x + Px(11), y), new Point(x, y)]);
-                g.DrawLines(pen, [new Point(x + Px(4), y - Px(4)), new Point(x, y), new Point(x + Px(4), y + Px(4))]);
-            }
-            Draw(Word(first + i), selected ? bold : normal, r, selected ? ink : Color.White);
         }
     }
 }

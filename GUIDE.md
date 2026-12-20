@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.10-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.11-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
@@ -85,7 +85,7 @@ Windows版で「話す言語」が **自動判別** または **日本語** の�
 
 入力直後に **←** で最後の語、**→** で最初の語の候補が開きます。HamTypeと同じ操作で、選んだ表記がその場で入力欄に反映されます。カーソルを移すか次の入力を始めると、再変換は終了します。
 
-読みのある語は、候補の左端が**ひらがな**、その隣が**カタカナ**です。「橋」なら「はし」「ハシ」「橋」…と並び、「橋」が選ばれた状態で開きます。**↑** 1回で「ハシ」、もう1回で「はし」を選べます。
+候補は縦に並び、選択中の行に現在の位置と候補数が表示されます。読みのある語は1行目が**ひらがな**、2行目が**カタカナ**です。「橋」を **←** で開くと、上から「はし」「ハシ」「橋」…と並びます。**↑** 1回で「ハシ」、もう1回で「はし」を選べます。
 
 | キー | 操作 |
 | --- | --- |
@@ -96,7 +96,9 @@ Windows版で「話す言語」が **自動判別** または **日本語** の�
 | **Enter** | 再変換を確定して終える |
 | **Esc** | 再変換を取り消し、最初に入力した表記に戻す |
 
-たとえば「橋と橋。」なら、**←** で後ろの「橋」を選び、**↓** で「箸」に変えます。ほかの語に移っても、選んだ表記は残ります。候補を開くときに **Space** を押すと、語が複数なら先頭を選び、1つなら次の候補に進みます。語が1つのときは、開いたあと **← / →** でも候補を選べます。
+たとえば「橋と橋。」なら、**←** で後ろの「橋」を選び、**↓** で「箸」に変えます。候補の行をクリックしても選べます。ほかの語に移っても、選んだ表記は残ります。
+
+最初に **↑ / ↓** または **Shift + Space / Space** を押すと、変換できる語が複数なら先頭の語の一覧を開きます。1語だけなら、そのまま前／次の候補に変わります。**← / →** は語の移動専用で、1語のときも表記は変わりません。
 
 続きを打つか **Enter** で確定すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更は登録されません。
 
@@ -151,7 +153,9 @@ Place the cursor in a text field. Press the recording shortcut, speak, then pres
 
 On Windows, **Auto-detect** and **Japanese** use the same local model and Japanese dictionary as HamType to resolve common homophones before insertion. No registration is needed. The apps share **Words to review** for names, dialect and technical terms.
 
-On Windows, press **←** to start with the last word or **→** to start with the first. Use **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. Keep typing or press **Enter** to accept changes and save them in the shared **Words to review**. Press **Esc** to restore the initial spelling. Corrections are available only while KoeType can verify the inserted text and caret position. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
+On Windows, press **←** to start with the last word or **→** to start with the first. These keys only move between words. Click a row in the vertical list, or use **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. If the list is closed, these candidate keys open it at the first word. With only one word they change its spelling immediately.
+
+Keep typing or press **Enter** to accept changes and save them in the shared **Words to review**. Press **Esc** to restore the initial spelling. Corrections are available only while KoeType can verify the inserted text and caret position. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
 
 The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
 

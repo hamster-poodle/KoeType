@@ -33,27 +33,18 @@ public sealed partial class WindowsCandidates
     public async Task<string[]> ManualAsync(string kana, string display, IEnumerable<string>? personal = null) =>
         Menu(kana, display, personal ?? [], await Lookup(kana).ConfigureAwait(false));
 
-    public Task<ReviewWord[]> ReviewAsync(SpellingPlan plan, SpellingIndex dictionary,
-        bool japanese, CancellationToken cancellation) =>
-        !japanese || plan is AnalyzedPlan
-            ? Task.Run(() => Review(plan, dictionary, japanese, cancellation), cancellation)
-            : OnSta(() => Review(plan, dictionary, japanese, cancellation), cancellation);
+    public async Task<ReviewWord[]> ReviewAsync(SpellingPlan plan, SpellingIndex dictionary,
+        bool japanese, CancellationToken cancellation)
+    {
+        List<Morph> words = !japanese ? [] : plan is AnalyzedPlan analyzed ? analyzed.Words :
+            ((AnalyzedPlan)await TranscriptionAsync(plan.Text, dictionary, null, cancellation).ConfigureAwait(false)).Words;
+        return Review(plan, dictionary, words, cancellation);
+    }
 
-    static ReviewWord[] Review(SpellingPlan plan, SpellingIndex dictionary, bool japanese, CancellationToken cancellation)
+    static ReviewWord[] Review(SpellingPlan plan, SpellingIndex dictionary, List<Morph> words, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var (text, slots, ranks) = plan;
-        List<Morph> words = [];
-        if (japanese && plan is AnalyzedPlan analyzed) words = analyzed.Words;
-        else if (japanese)
-        {
-            try
-            {
-                using var language = new WindowsJapanese();
-                words = language.Readings(text);
-            }
-            catch (Exception) { /* Personal spellings still work without MS-IME. */ }
-        }
         int[] offsets = new int[words.Count + 1];
         for (int n = 0; n < words.Count; n++) offsets[n + 1] = offsets[n] + words[n].Value.Length;
         string Reading(int start, int end)
@@ -62,6 +53,17 @@ public sealed partial class WindowsCandidates
             if (first < 0 || last < 0) return "";
             string key = string.Concat(words.GetRange(first, last - first).Select(w => w.Reading));
             return Kana(key) ? key : "";
+        }
+        // Keep a recognized proper name intact even if it already belongs
+        // to a personal group. Offer the alternative only in this expression.
+        ReviewWord Editable(int start, string source, string[] forms, string reading)
+        {
+            if (source == "天武" && !forms.Contains("天賦"))
+            {
+                int index = Array.BinarySearch(offsets, start);
+                if (index >= 0 && words[index].InExpression) forms = [.. forms, "天賦"];
+            }
+            return new(start, source, forms, reading);
         }
 
         // Preserve every automatic span (including a fixed expansion or a
@@ -77,31 +79,10 @@ public sealed partial class WindowsCandidates
                 int start = offsets[i];
                 var head = words[i++];
                 if (start < cursor || !head.StartsPhrase || !Kana(head.Reading) || offsets[i] > limit) continue;
-                // A personal reading may be a compound the speech recognizer
-                // wrote in a different script. Match the longest whole words.
-                string key = head.Reading;
-                var personal = dictionary.Candidates(key, head.Value);
-                string prefix = key;
-                for (int j = i; j < words.Count && offsets[j + 1] <= limit &&
-                    prefix.Length < dictionary.LongestReading && Kana(words[j].Reading); j++)
-                {
-                    prefix += words[j].Reading;
-                    if (dictionary.Candidates(prefix, "") is not { } match) continue;
-                    personal = match;
-                    key = prefix;
-                    i = j + 1;
-                }
-                // Keep particles outside a noun and inflections with the stem,
-                // just like the IME. Do not cut through a registered spelling.
-                if (personal == null && !head.IsNoun)
-                {
-                    while (i < words.Count && !words[i].StartsPhrase && offsets[i + 1] <= limit)
-                        key += words[i++].Reading;
-                    if (!Kana(key)) continue;
-                }
-                string source = text[start..offsets[i]];
+                string key = head.Reading, source = head.Value;
+                var personal = dictionary.Candidates(key, source);
                 if (personal is { Length: 1 }) result.Add(new(start, source, personal, ""));
-                else result.Add(new(start, source, personal == null ? [source] : new[] { source }.Union(personal).ToArray(), key));
+                else result.Add(Editable(start, source, personal == null ? [source] : new[] { source }.Union(personal).ToArray(), key));
             }
             if (n == slots.Count) break;
             var slot = slots[n];
@@ -113,13 +94,14 @@ public sealed partial class WindowsCandidates
                 result.Add(new(slot.Start, slot.Source, [display], ""));
                 continue;
             }
-            string reading = Reading(slot.Start, cursor);
+            string reading = plan is AnalyzedPlan ? dictionary.ExplicitReading(slot) : "";
+            if (reading.Length == 0) reading = Reading(slot.Start, cursor);
             var registered = dictionary.Candidates(reading, slot.Source);
             // A confident choice has a singleton rank, not a singleton list.
             // Keep ranked personal choices ahead of the remaining homophones.
             var forms = rank.Select(p => slot.Candidates[p]).Union(registered ?? [])
                 .Union(slot.Candidates).ToArray();
-            result.Add(new(slot.Start, slot.Source, forms, reading));
+            result.Add(Editable(slot.Start, slot.Source, forms, reading));
         }
         return result.ToArray();
     }

@@ -266,6 +266,7 @@ internal static class DirectInputTests
             await Decide("震度モデル。", japanese: false) == "震度モデル。" &&
             dictionary.Entries.Count == 0 && !File.Exists(Path.Combine(folder, "dictionary.json")),
             "only Japanese ranking uses Windows readings; ranking does not add dictionary entries");
+        await AutomaticSpellingTests.CheckWordsAsync(controller, Expect, cold: false);
         Expect(dictionary.TrySaveGroup(null, ["橋", "箸"]) && dictionary.TrySaveGroup(null, ["使用", "仕様"]), "register two groups");
         Expect(dictionary.TrySaveGroup(0, ["橋", "端", "箸"]) &&
             await Decide(kana) == "この先の端の部分には橋がかかってその先に箸屋さんが売ってます。",
@@ -291,13 +292,20 @@ internal static class DirectInputTests
             "a change in the typing editor applies on the next dictation");
         Expect(typed.TryLearn([new("しんど", "震度", "深度"), new("あおい", "青い", "葵")]) &&
             await Decide(heard) == dictated && dictionary.Entries.Any(g =>
-                g.Readings is ["しんど"] && g.Forms is ["震度", "深度"]) &&
-            await Decide("青い花。") == "青い花。" &&
-            await Decide("震度モデルと地震の震度") == "深度モデルと地震の震度" &&
-            await Decide("学習の深度を確認する。") == "学習の進度を確認する。" &&
-            await Decide("橋を渡り、橋でご飯を食べる。") == "橋を渡り、箸でご飯を食べる。" &&
-            await Decide("地震の震度は五です。") == "地震の震度は五です。",
-            "confirmed typing changes reach a running dictation session without forcing the last spelling");
+                g.Readings is ["しんど"] && g.Forms is ["震度", "深度"]),
+            "confirmed typing changes reach a running dictation session");
+        foreach (var (input, expectedText) in new[] {
+            ("青い花。", "青い花。"),
+            ("震度モデルと地震の震度", "深度モデルと地震の震度"),
+            ("学習の深度を確認する。", "学習の進度を確認する。"),
+            ("橋を渡り、橋でご飯を食べる。", "橋を渡り、箸でご飯を食べる。"),
+            ("地震の震度は五です。", "地震の震度は五です。")
+        })
+        {
+            var watch = Stopwatch.StartNew();
+            string result = await Decide(input);
+            Expect(result == expectedText, $"after learning: {input} → {result} ({watch.ElapsedMilliseconds} ms)");
+        }
         typed.Refresh();
         typed.Replace([..typed.Entries, new(["DepthNet"], "しんどもでる"), new(["なんでやねん！"], "なんでやねん")]);
         Expect(await Decide("震度モデルを使います。") == "DepthNetを使います。" &&
@@ -455,7 +463,15 @@ internal static class DirectInputTests
             Key(start, Keys.F24);
             initial = current = expected;
             await Until(() => controller.Phase == DictationPhase.Idle, "second press inserts " + expected, 10000);
-            await Until(() => Read(output) == Field(), "exactly one initial insertion: " + expected);
+            try { await Until(() => Read(output) == Field(), "exactly one initial insertion: " + expected); }
+            catch
+            {
+                var last = history.Latest;
+                Console.WriteLine($"Insertion: new result={!ReferenceEquals(last, previousResult)}, status={last?.Status}, " +
+                    $"ranked as expected={last?.Text == expected}, field unchanged={Read(output) == committed}, " +
+                    $"changes={Changes() - before}, keys match={KeysMatch()}, focus retained={TargetSnapshot.Capture().FocusWindow == start.FocusWindow}");
+                throw;
+            }
             Expect(Changes() == before + 1 && !ReferenceEquals(history.Latest, previousResult) &&
                 history.Latest is { Status: ResultStatus.Inserted } latest &&
                 latest.Text == expected && controller.CanReconvert == editable && VisibleStrip() == null && KeysMatch() &&
@@ -466,8 +482,18 @@ internal static class DirectInputTests
         {
             Key(start, key);
             current = changed ?? current;
-            await Until(() => VisibleStrip()?.AccessibleDescription == selected && Read(output) == Field(),
-                $"{key} → {selected} in the actual field: {current}");
+            try
+            {
+                await Until(() => VisibleStrip()?.AccessibleDescription == selected && Read(output) == Field(),
+                    $"{key} → {selected} in the actual field: {current}");
+            }
+            catch
+            {
+                Console.WriteLine($"Review: selected={VisibleStrip()?.AccessibleDescription ?? "(closed)"}, " +
+                    $"active={controller.CanReconvert}, field matches={Read(output) == Field()}, keys match={KeysMatch()}, " +
+                    $"focus retained={TargetSnapshot.Capture().FocusWindow == start.FocusWindow}, status={history.Latest?.Status}");
+                throw;
+            }
             var strip = VisibleStrip()!;
             Expect(controller.CanReconvert && !strip.ContainsFocus && KeysMatch() &&
                 TargetSnapshot.Capture().FocusWindow == start.FocusWindow &&
@@ -598,6 +624,25 @@ internal static class DirectInputTests
         await Finish(Keys.Escape);
 
         var previous = typed.Entries;
+        typed.Replace(AutomaticSpellingTests.Fragments);
+        const string talent = "実際には天賦の才がある。";
+        await Record(talent, talent);
+        await Press(Keys.Right, "実際");
+        await Press(Keys.Right, "天賦");
+        await Press(Keys.Right, "才");
+        await Press(Keys.Down, "際", "実際には天賦の際がある。");
+        await Finish(Keys.Escape);
+        typed.Refresh();
+        Expect(typed.Index.Candidates("さい", "才") is ["際", "才"] && typed.Entries.Count == AutomaticSpellingTests.Fragments.Length,
+            "changing a whole word and cancelling leaves the original groups intact");
+        const string name = "天武の才を持っています。";
+        await Record(name, name);
+        await Press(Keys.Right, "天武");
+        await Press(Keys.Down, "天賦", "天賦の才を持っています。");
+        await Finish(Keys.Enter);
+        typed.Refresh();
+        Expect(typed.Entries.Count == AutomaticSpellingTests.Fragments.Length,
+            "choosing the alternate reading leaves the proper name out of the homophone group");
         string longAlias = new('長', 40);
         typed.Replace([..previous, new(["画像用モデル", "VisionEngine", longAlias], "がぞうもでる"), new(["E-Sensor"], "じしん")]);
         const string compound = "画像モデルとE-Sensorの震度。";
@@ -643,6 +688,7 @@ internal static class DirectInputTests
             () => settings, controller.Dictionary, Task.FromResult<SpellingModel?>(null)))
         {
             coldKeys.CancelPressed += (_, _) => cold.Cancel();
+            await AutomaticSpellingTests.CheckWordsAsync(cold, Expect, cold: true);
             service.Decode = (_, _) => "紙と雨。";
             cold.HandleHotkey();
             cold.HandleHotkey();

@@ -54,29 +54,15 @@ public sealed partial class WindowsCandidates
         return new Slot(start, source, candidates) { Preferred = Array.IndexOf(candidates, preferred) };
     }
 
-    // IFELanguage cannot be marshalled to the thread pool's MTA. Use a short
-    // lived STA per dictation, never the UI thread or the recording callback.
+    // Registered choices already carry the reading analysis, including an
+    // empty analysis after a timeout. Never retry that call during insertion.
     public Task<SpellingPlan> RefineAsync(SpellingModel model, SpellingPlan plan, SpellingIndex dictionary,
         CancellationToken cancellation, bool restoredKana = false, Action? candidatesReady = null)
     {
         string text = plan.Text;
         if (text.Length is < 3 or > 2048 || !text.Any(c => c is >= 'ぁ' and <= 'ゖ' or >= 'ァ' and <= 'ヺ'))
             return Task.FromResult(plan);
-        return OnSta(() => Refine(model, plan, dictionary, cancellation, restoredKana, candidatesReady), cancellation);
-    }
-
-    static Task<T> OnSta<T>(Func<T> action, CancellationToken cancellation)
-    {
-        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var worker = new Thread(() =>
-        {
-            try { done.SetResult(action()); }
-            catch (OperationCanceledException) { done.SetCanceled(cancellation); }
-            catch (Exception ex) { done.SetException(ex); }
-        }) { IsBackground = true, Name = "Japanese transcription" };
-        worker.SetApartmentState(ApartmentState.STA);
-        worker.Start();
-        return done.Task;
+        return Task.Run(() => Refine(model, plan, dictionary, cancellation, restoredKana, candidatesReady), cancellation);
     }
 
     // Carry the analysis only with this result. If Space opens the list, it
@@ -87,64 +73,25 @@ public sealed partial class WindowsCandidates
     // Improve a transcription in place, not by converting the entire sentence
     // back from kana. All spans (including the registered choices) refer to the
     // original UTF-16 text, so replacements never move or re-match each other.
-    SpellingPlan Refine(SpellingModel model, SpellingPlan plan, SpellingIndex dictionary,
+    async Task<SpellingPlan> Refine(SpellingModel model, SpellingPlan plan, SpellingIndex dictionary,
         CancellationToken cancellation, bool restoredKana, Action? candidatesReady)
     {
         string text = plan.Text;
         cancellation.ThrowIfCancellationRequested();
-        List<Morph> words;
-        try
-        {
-            using var japanese = new WindowsJapanese();
-            words = japanese.Readings(text);
-        }
-        catch (Exception) { return plan; } // Optional Japanese language feature.
+        if (plan is not AnalyzedPlan { Words: { Count: > 0 } words }) return plan;
 
         var edits = plan.Slots.Select((slot, i) => (Slot: slot, Rank: plan.Ranks[i])).ToList();
         var queries = new List<(int Start, string Source, string Preferred, Task<IReadOnlyList<string>> Options)>();
         int at = 0;
-        for (int i = 0; i < words.Count;)
+        foreach (var head in words)
         {
             cancellation.ThrowIfCancellationRequested();
             int start = at;
-            var head = words[i];
-            // A fixed reading can cover multiple words, including a compound
-            // containing a shorter registered pair. Respect both boundaries.
-            string key = "";
-            int through = i;
-            string? fixedForm = null;
-            for (int j = i; j < words.Count && key.Length < dictionary.LongestFixed; j++)
-            {
-                var word = words[j];
-                if (!word.Reading.All(c => c is >= 'ぁ' and <= 'ゖ' or 'ー')) break;
-                key += word.Reading;
-                if (dictionary.FixedForm(key) is not { } form) continue;
-                fixedForm = form;
-                through = j + 1;
-            }
-            if (fixedForm != null)
-            {
-                while (i < through) at += words[i++].Value.Length;
-                if (edits.Any(e => e.Slot.Start < at && e.Slot.Start + e.Slot.Source.Length > start &&
-                    (e.Slot.Start < start || e.Slot.Start + e.Slot.Source.Length > at))) continue;
-                edits.RemoveAll(e => e.Slot.Start >= start && e.Slot.Start < at);
-                edits.Add((new Slot(start, text[start..at], [fixedForm]) { Fixed = true }, [0]));
-                continue;
-            }
             at += head.Value.Length;
-            i++;
             if (!head.StartsPhrase || !head.Common || head.Value[0] is < '一' or > '鿿') continue;
             string kana = head.Reading;
-            if (!head.IsNoun)
-            {
-                while (i < words.Count && !words[i].StartsPhrase)
-                {
-                    kana += words[i].Reading;
-                    at += words[i++].Value.Length;
-                }
-            }
-            if (kana.Length is < 2 or > 16 || !kana.All(c => c is >= 'ぁ' and <= 'ゖ' or 'ー')) continue;
-            string source = text[start..at];
+            if (kana.Length is < 2 or > 16 || !Kana(kana)) continue;
+            string source = head.Value;
             string preferred = source;
             var edit = edits.Find(e => e.Slot.Start < at && e.Slot.Start + e.Slot.Source.Length > start);
             if (edit.Slot != null)
@@ -160,14 +107,26 @@ public sealed partial class WindowsCandidates
 
         if (queries.Count != 0)
         {
-            Task.WhenAll(queries.Select(q => q.Options)).Wait(100, cancellation);
+            // The controller owns the Windows deadline. A separate shorter
+            // wait used to drop valid replies while that deadline was open.
+            await Task.WhenAll(queries.Select(q => q.Options)).WaitAsync(cancellation).ConfigureAwait(false);
             candidatesReady?.Invoke();
             cancellation.ThrowIfCancellationRequested();
             List<Slot> slots = [];
             foreach (var q in queries)
             {
-                if (!q.Options.IsCompletedSuccessfully || !q.Options.Result.Contains(q.Source)) continue;
-                if (Homophones(q.Start, q.Source, q.Preferred, q.Options.Result) is { } slot) slots.Add(slot);
+                var options = q.Options.Result;
+                if (!options.Contains(q.Source))
+                {
+                    // MS-IME may read a misheard compound as one word but
+                    // offer only its correct spelling (使用書 → 仕様書).
+                    // Require an attested whole-word candidate and a matching
+                    // multi-character correction; never edit a fragment.
+                    if (q.Source.Length < 3 || options is not [var whole] || whole.Length != q.Source.Length ||
+                        !dictionary.FindMatches(q.Source).Any(m => m.Source.Length >= 2 && m.Candidates.Any(c =>
+                            q.Source[..m.Start] + c + q.Source[(m.Start + m.Source.Length)..] == whole))) continue;
+                }
+                if (Homophones(q.Start, q.Source, q.Preferred, options) is { } slot) slots.Add(slot);
             }
             var closeCalls = new Dictionary<int, int>();
             if (model.ScoreHomophones(text, slots, cancellation, closeCalls) is { } picks)

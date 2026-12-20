@@ -90,7 +90,7 @@ internal sealed class Reconversion(string source, ReviewWord[] words, WindowsCan
             if (!await ReplaceAsync(text)) return false;
             picks[next] = pending[next];
             confirmed = words.Select((w, i) => new ManualCorrection(w.Reading, before[i], w.Candidates[picks[i]]))
-                .Where(c => c.Reading.Length != 0 && c.Before != c.After).ToArray();
+                .Where(c => c.Reading.Length != 0 && WindowsJapanese.CanLearn(c.Reading, c.Before, c.After)).ToArray();
         }
         if (!Active || !keys.CheckTarget()) return false;
         if (menu == null)

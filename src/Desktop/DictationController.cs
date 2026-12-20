@@ -184,6 +184,7 @@ namespace KoeType.Desktop
             {
                 registeredWorkers.Dispose();
                 refinementWorkers.Dispose();
+                candidates.Dispose();
                 stopChoices.Dispose();
                 if (spelling.IsCompletedSuccessfully) spelling.Result?.Dispose();
             }, TaskScheduler.Default);
@@ -441,19 +442,20 @@ namespace KoeType.Desktop
         internal async Task<SpellingPlan?> AutomaticAsync(string text, SpellingIndex dictionary, bool japanese,
             CancellationToken cancellation)
         {
-            if (disposed || !spelling.IsCompletedSuccessfully || spelling.Result is not { } model ||
-                cancellation.IsCancellationRequested) return null;
+            if (disposed || cancellation.IsCancellationRequested) return null;
+            var model = spelling.IsCompletedSuccessfully ? spelling.Result : null;
+            if (model == null && !japanese) return null;
             var shutdown = stopChoices.Token;
             var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation, shutdown,
                 spellingKeys?.Lost ?? CancellationToken.None);
             var token = lifetime.Token;
             bool kana = japanese && SpellingModel.IsKanaUtterance(text);
 
-            SpellingPlan? ChooseRegistered()
+            async Task<SpellingPlan?> ChooseRegistered()
             {
-                if (kana) return model.RestoreKana(text, dictionary, token);
+                if (japanese) return await candidates.TranscriptionAsync(text, dictionary, model, token).ConfigureAwait(false);
                 var matches = dictionary.FindMatches(text);
-                if (matches.Count == 0) return japanese ? new SpellingPlan(text, matches, []) : null;
+                if (matches.Count == 0 || model == null) return null;
                 token.ThrowIfCancellationRequested();
                 var result = model.Choose(text, matches, token);
                 return result == null ? null : new SpellingPlan(text, matches, result);
@@ -468,7 +470,7 @@ namespace KoeType.Desktop
                     try
                     {
                         first = await registered.ConfigureAwait(false);
-                        if (first == null || !japanese) return first;
+                        if (first == null || !japanese || model == null) return first;
                         // Bound only the wait for Windows (including a busy STA pool).
                         // Neither kana loading nor local scoring is a stalled lookup.
                         lifetime.CancelAfter(250);
@@ -530,6 +532,8 @@ namespace KoeType.Desktop
             if (disposed || token.IsCancellationRequested) return keys.Failure ?? cancelled;
 
             // The Japanese dictionary works even while the model is loading.
+            if (plan == null && japanese)
+                plan = await candidates.TranscriptionAsync(text, dictionary, null, token);
             if (plan == null)
             {
                 var matches = dictionary.FindMatches(text);

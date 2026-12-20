@@ -6,11 +6,11 @@ public sealed class SpellingIndex
 {
     readonly Dictionary<string, string[]> owner = new(StringComparer.Ordinal);
     readonly Dictionary<string, string[]> readings = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<IReadOnlyList<string>, string> uniqueReadings = new();
     readonly string[] longestFirst;
     public IReadOnlyList<string> LiteralKeys { get; }
     public int LongestKey { get; }
     internal int LongestReading { get; }
-    internal int LongestFixed { get; }
 
     public SpellingIndex(IEnumerable<IReadOnlyList<string>> groups) :
         this(groups.Select(forms => new WordGroup(forms.ToArray())).ToArray()) { }
@@ -23,8 +23,11 @@ public sealed class SpellingIndex
         {
             foreach (string key in group.Readings) readings.Add(key, group.Forms);
             if (group.Alternatives)
+            {
+                if (group.Readings is [var key]) uniqueReadings.Add(group.Forms, key);
                 foreach (string term in group.Forms)
                     if (term.Length != 0) owner.Add(term, group.Forms);
+            }
         }
         foreach (var group in words)
         {
@@ -40,7 +43,6 @@ public sealed class SpellingIndex
             {
                 foreach (string key in group.Readings.Where(k => !char.IsAsciiLetter(k[0])))
                 {
-                    LongestFixed = Math.Max(LongestFixed, key.Length);
                     string alias = string.Concat(key.Select(c => c == 'ー' ? c : (char)(c + 0x60)));
                     if (alias != group.Forms[0]) owner.TryAdd(alias, group.Forms);
                 }
@@ -61,7 +63,13 @@ public sealed class SpellingIndex
     internal string? FixedForm(string reading) =>
         readings.TryGetValue(reading, out var forms) && forms.Length == 1 ? forms[0] : null;
 
-    public IReadOnlyList<Slot> FindMatches(string text)
+    // Only a unique registered reading can override a missing or ambiguous
+    // Windows reading. A katakana spelling alone is not a reading.
+    internal string ExplicitReading(Slot slot) => uniqueReadings.GetValueOrDefault(slot.Candidates, "");
+
+    public IReadOnlyList<Slot> FindMatches(string text) => FindMatches(text, null);
+
+    internal IReadOnlyList<Slot> FindMatches(string text, Func<int, int, bool>? wholeWord)
     {
         if (owner.Count == 0 || text.Length == 0) return [];
         var found = new List<Slot>();
@@ -70,7 +78,8 @@ public sealed class SpellingIndex
             string? match = null;
             foreach (string term in longestFirst)
             {
-                if (!text.AsSpan(i).StartsWith(term, StringComparison.Ordinal)) continue;
+                if (!text.AsSpan(i).StartsWith(term, StringComparison.Ordinal) ||
+                    wholeWord != null && !wholeWord(i, i + term.Length)) continue;
                 match = term;
                 break;
             }

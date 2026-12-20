@@ -38,16 +38,16 @@ internal sealed class JapaneseKana
 
     static bool Kana(char c) => c is >= 'ぁ' and <= 'ゖ' or 'ー';
 
-    public static bool Applies(string text)
+    public static bool Applies(string text, int minimum = 12)
     {
-        if (text.Length is < 12 or > 512) return false;
+        if (text.Length < minimum || text.Length > 512) return false;
         int kana = 0;
         foreach (char c in text)
         {
             if (Kana(c)) kana++;
             else if (!char.IsWhiteSpace(c) && !"。、！？…「」『』（）.,!?".Contains(c)) return false;
         }
-        return kana >= 12;
+        return kana >= minimum;
     }
 
     int IntAt(int p) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(p));

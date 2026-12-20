@@ -16,9 +16,14 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
 - On Windows, `WindowsCandidates.Lookup` supplies the same Japanese candidates
   for automatic selection and both apps' Space lists. Manual and fixed choices
   take precedence. For Japanese or auto-detected dictation, KoeType passes the
-  recognized text and any personal choices to `WindowsCandidates.RefineAsync`.
-  It reads word boundaries and pronunciations on an STA worker, checks fixed
-  readings, and compares common homophones at the original UTF-16 offsets.
+  recognized text to `WindowsCandidates.TranscriptionAsync`. It reads word
+  boundaries and pronunciations on an STA worker before matching personal
+  spellings and fixed readings. For kana-only input containing てんぶのさい
+  or てんぷのさい, both apps use `WindowsJapanese.Convert` on the whole
+  sentence. It keeps the original reading for personal entries and editing.
+  `RefineAsync` uses the same analysis to
+  compare common homophones at the original UTF-16 offsets. Dispose the
+  `WindowsCandidates` instance when the session ends.
   A close call between the transcription and a plausible homophone has two
   ranked indices, with the transcription first. A resolved personal choice
   is never reopened just because Windows has more candidates.
@@ -41,8 +46,8 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
   the NuGet package. The voice-only kana decoder also uses `kana.bin`.
 - On Windows, `CorrectionDictionary` reads the user's groups and readings.
   Call `Refresh()` before taking the `Index` snapshot for a conversion. The
-  IME matches whole words by reading or displayed form; dictation matches
-  literal spellings longest first, then checks readings on Windows.
+  IME and Japanese dictation both match whole words. The longest registered
+  spelling takes precedence among matches that respect word boundaries.
   `TryLearn` merges a batch of confirmed manual choices by reading or spelling
   without changing fixed terms. Supply the original displayed word and final
   spelling, not the whole sentence, previews or automatic decisions. `Replace`

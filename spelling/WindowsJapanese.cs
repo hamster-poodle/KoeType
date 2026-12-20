@@ -5,15 +5,32 @@ namespace Hamster.Spelling;
 
 public readonly record struct Morph(string Reading, string Value, bool StartsPhrase = true, ushort Pos = 0)
 {
+    // Keep the nouns individually editable, but don't rescore an isolated
+    // character from an already recognized expression (才 → 際 or 彩).
+    public bool InExpression { get; init; }
     public bool IsNoun => Pos is >= 100 and <= 128;
     // General nouns, verbs and adjectives. Leave proper names, numbers and
     // function words to the original analysis or an explicit correction.
-    public bool Common => Pos is >= 100 and <= 105 or >= 200 and <= 239 or >= 300 and <= 305;
+    public bool Common => !InExpression && Pos is >= 100 and <= 105 or >= 200 and <= 239 or >= 300 and <= 305;
 }
 
 // Windows SDK msime.h. Open, use and close IFELanguage on the same worker thread.
 public sealed class WindowsJapanese : IDisposable
 {
+    // Alternative input for the complete expression, never a general
+    // substitution of ぶ for ぷ or of 天賦 for the name 天武.
+    const string TalentReading = "てんぷのさい";
+    const string TalentAlias = "てんぶのさい";
+
+    internal static bool PhoneticExpression(string text) =>
+        (text.Contains(TalentReading, StringComparison.Ordinal) || text.Contains(TalentAlias, StringComparison.Ordinal)) &&
+        JapaneseKana.Applies(text, TalentReading.Length);
+
+    public static bool CanLearn(string reading, string before, string after) =>
+        before != after &&
+        !(reading == "たんに" && (before == "単位" || after == "単位")) &&
+        !(reading is "てんぶ" or "てんむ" && (before == "天賦" || after == "天賦"));
+
     [ComImport, Guid("019F7152-E6DB-11D0-83C3-00C04FDDB82E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IFELanguage
     {
@@ -59,7 +76,40 @@ public sealed class WindowsJapanese : IDisposable
         finally { Marshal.FinalReleaseComObject(language); }
     }
 
-    public List<Morph> Convert(string kana) => Analyze(kana, false);
+    public List<Morph> Convert(string kana)
+    {
+        var words = Analyze(kana, false);
+        if (!kana.Contains(TalentAlias, StringComparison.Ordinal)) return words;
+
+        // A raw replacement could split 回転部 or 才能. Require a complete
+        // noun first, then let Windows parse the rest of the sentence with
+        // the standard reading. Keep the original keys for user entries.
+        char[]? alternate = null;
+        int at = 0;
+        foreach (var word in words)
+        {
+            if (word.Reading == "てんぶ" && kana.AsSpan(at).StartsWith(TalentAlias, StringComparison.Ordinal))
+            {
+                alternate ??= kana.ToCharArray();
+                alternate[at + 2] = TalentReading[2];
+            }
+            at += word.Reading.Length;
+        }
+        if (alternate == null) return words;
+
+        var parsed = Analyze(new string(alternate), false);
+        at = 0;
+        for (int i = 0; i < parsed.Count; i++)
+        {
+            var word = parsed[i];
+            var original = kana.AsSpan(at, word.Reading.Length);
+            at += word.Reading.Length;
+            if (original.SequenceEqual(word.Reading)) continue;
+            if (!original.SequenceEqual("てんぶ") || word is not { Reading: "てんぷ", InExpression: true }) return words;
+            parsed[i] = word with { Reading = "てんぶ" };
+        }
+        return parsed;
+    }
 
     // Reverse the transcription for readings and word boundaries only. Keep
     // the actual input, including its spaces, punctuation and Latin casing.
@@ -115,11 +165,26 @@ public sealed class WindowsJapanese : IDisposable
                 // JPOS_MEISHI_FUTSU .. JPOS_KAZU_SUSHI) can be looked up alone,
                 // leaving honorifics and particles such as さんと untouched.
                 string input = text.Substring(read, w.ReadLength), output = value.Substring(written, w.DisplayLength);
-                words.Add(new(reverse ? output : input, reverse ? input : output, i == 0 || (w.Flags & 1) != 0, w.Pos));
+                var word = new Morph(reverse ? output : input, reverse ? input : output,
+                    i == 0 || (w.Flags & 1) != 0, w.Pos);
+                // IFELanguage can mark even a nominal suffix (JPOS_SETSUBI)
+                // as a new phrase: 社会 + 人, 転 + 部. Look up the whole noun
+                // in both directions before applying shorter personal readings.
+                if (word.Pos == 800 && word.Value is [>= '一' and <= '鿿'] &&
+                    words.Count > 0 && words[^1] is { IsNoun: true } noun)
+                    words[^1] = noun with { Reading = noun.Reading + word.Reading, Value = noun.Value + word.Value };
+                else words.Add(word);
                 read += w.ReadLength;
                 written += w.DisplayLength;
             }
             if (read != text.Length || written != value.Length) return false;
+            for (int i = 2; i < words.Count; i++)
+            {
+                if (words[i - 1].Value != "の" || words[i].Value != "才" ||
+                    !(words[i - 2].Value == "天賦" || reverse && words[i - 2].Value == "天武")) continue;
+                words[i - 2] = words[i - 2] with { InExpression = true };
+                words[i] = words[i] with { InExpression = true };
+            }
             destination.AddRange(words);
             return true;
         }

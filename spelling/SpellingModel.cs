@@ -109,12 +109,18 @@ public sealed partial class SpellingModel : IDisposable
 
     public static bool IsKanaUtterance(string text) => JapaneseKana.Applies(text);
 
-    public SpellingPlan? RestoreKana(string raw, SpellingIndex dictionary, CancellationToken cancellation = default)
+    internal (string Text, List<JapaneseKana.Word> Words)? DecodeKana(string raw, CancellationToken cancellation)
     {
         if (!IsKanaUtterance(raw) || kana.Value is not { } decoder) return null;
         cancellation.ThrowIfCancellationRequested();
         var (text, words) = decoder.Restore(raw);
         if (text == raw || !text.Any(c => c is >= '一' and <= '鿿')) return null;
+        return (text, words);
+    }
+
+    public SpellingPlan? RestoreKana(string raw, SpellingIndex dictionary, CancellationToken cancellation = default)
+    {
+        if (DecodeKana(raw, cancellation) is not (var text, var words)) return null;
         var slots = dictionary.FindMatches(text);
         int[][]? ranks = slots.Count == 0 ? [] : Choose(text, slots, words, cancellation);
         return ranks == null ? null : new(text, slots, ranks);
@@ -124,7 +130,7 @@ public sealed partial class SpellingModel : IDisposable
     public int[][]? Choose(string text, IReadOnlyList<Slot> slots, CancellationToken cancellation = default) =>
         Choose(text, slots, null, cancellation);
 
-    int[][]? Choose(string text, IReadOnlyList<Slot> slots, List<JapaneseKana.Word>? words, CancellationToken cancellation)
+    internal int[][]? Choose(string text, IReadOnlyList<Slot> slots, List<JapaneseKana.Word>? words, CancellationToken cancellation)
     {
         if (slots.Count == 0 || text.Length > 2048) return null;
         var indices = new List<int>();

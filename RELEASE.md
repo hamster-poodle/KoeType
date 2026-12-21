@@ -2,7 +2,9 @@
 
 **[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.11/KoeType-1.0.1-beta.11-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.11/KoeType-1.0.1-beta.11-Windows-x64.zip.sha256)
 
-**[HamType Preview 14とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.11/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.11/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 15とのセット版](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.15/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.15/HamType-KoeType-Windows-x64.zip.sha256)
+
+上のセット版では、HamTypeで「して見た！」と打ったあとも **←** で「見た」に戻り、「みた」を選べます。下のAssetsにあるセット版はPreview 14です。
 
 カーソルを置いた場所に、声で文字を入力できます。日本語・英語など14言語に対応。音声認識も表記の選択もPC内で動き、アカウントやAPIキーは不要です。
 

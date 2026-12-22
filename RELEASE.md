@@ -2,7 +2,7 @@
 
 **[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/KoeType-1.0.1-beta.14-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/KoeType-1.0.1-beta.14-Windows-x64.zip.sha256)
 
-**[HamType Preview 17とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 18とのセット版](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.18/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.18/HamType-KoeType-Windows-x64.zip.sha256)
 
 ## 録音を止めてから文字が出るまでを短縮
 

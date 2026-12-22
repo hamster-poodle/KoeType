@@ -186,7 +186,8 @@ namespace KoeType.Desktop
                     restore = Restore(snapshot);
                     modified = false;
 
-                    if (renderedByTarget || verified)
+                    // An editor can read and then reject a paste. Use readback whenever we have a range.
+                    if (verified || (readBack == null && renderedByTarget))
                     {
                         return new PasteOutcome(PasteStatus.Pasted, null, restore);
                     }

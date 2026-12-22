@@ -19,8 +19,9 @@ internal static class WebTarget
         <input id="secret" type="password" autocomplete="off">
         <script>
         const fields = [document.querySelector('textarea'), document.querySelector('div')];
-        let field, other, enters, arrows, appearances, duplicate, refuse;
+        let field, other, enters, arrows, appearances, duplicate, refuse, pastes;
         document.addEventListener("paste", e => {
+           pastes++;
            if (refuse && e.target === field) e.preventDefault();
         });
         const text = el => el.tagName === 'TEXTAREA' ? el.value : el.innerText;
@@ -42,7 +43,7 @@ internal static class WebTarget
         function reset(index) {
           field = fields[index]; other = fields[1-index];
           fields[0].value = fields[1].textContent = '前後';
-          enters = arrows = appearances = 0; duplicate = refuse = false;
+          enters = arrows = appearances = pastes = 0; duplicate = refuse = false;
           focusAt(field, 1);
         }
         function change() {
@@ -65,7 +66,7 @@ internal static class WebTarget
           return {Active: document.hasFocus() ? document.activeElement.id : '',
                   Value: text(field), Other: text(other), Enters: enters, Arrows: arrows,
                   Selected: field === fields[0] ? field.selectionEnd - field.selectionStart : getSelection().toString().length,
-                  Appearances: appearances, Duplicate: duplicate};
+                  Appearances: appearances, Duplicate: duplicate, Pastes: pastes};
         }
         </script></html>
         """;
@@ -110,10 +111,17 @@ internal static class WebTarget
                         "moved" => "focusAt(field, 1); state()",
                         "refuse" => "refuse = true; state()",
                         "switch" => "focusAt(other, 1); state()",
-                        "read" => "state()",
+                        "quick-switch" => "setTimeout(() => focusAt(other, 1), 150); state()",
+                        "busy-switch" => "setTimeout(() => focusAt(other, 1), 300); state()",
+                        "busy-switch-back" => "setTimeout(() => focusAt(other, 1), 300); setTimeout(() => focusAt(field, 1), 600); state()",
+                        "read" or "busy" or "unavailable" => "state()",
                         _ => throw new InvalidDataException(command)
                     };
                     Console.WriteLine(await view.ExecuteScriptAsync(script));
+                    // The renderer can still change focus while the host cannot answer UI Automation.
+                    if (command == "quick-switch") System.Threading.Thread.Sleep(450);
+                    if (command is "busy" or "busy-switch" or "busy-switch-back") System.Threading.Thread.Sleep(950);
+                    if (command == "unavailable") System.Threading.Thread.Sleep(2200);
                 }
             }
             catch (Exception ex) { Console.Error.WriteLine(ex); }

@@ -136,8 +136,11 @@ namespace KoeType.Desktop
                 }
             }
 
-            FocusedElementInfo? startFocus = await startFocusTask.ConfigureAwait(true);
-            FocusedElementInfo? nowFocus = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(700)).ConfigureAwait(true);
+            FocusedElementInfo? startFocus;
+            try { startFocus = await startFocusTask.WaitAsync(TimeSpan.FromMilliseconds(800), cancellation); }
+            catch (TimeoutException) { startFocus = null; }
+            catch (OperationCanceledException) { return InsertOutcome.Failed("取り消したため、入力していません。"); }
+            FocusedElementInfo? nowFocus = await RecheckAsync(startFocus, cancellation);
             if (cancellation.IsCancellationRequested)
             {
                 return InsertOutcome.Failed("取り消したため、入力していません。");
@@ -175,6 +178,17 @@ namespace KoeType.Desktop
             {
                 Volatile.Write(ref busy, 0);
             }
+        }
+
+        // Retry only the lookup, and only with an established identity. A different field is conclusive.
+        private static async Task<FocusedElementInfo?> RecheckAsync(FocusedElementInfo? original, CancellationToken cancellation)
+        {
+            var timeout = TimeSpan.FromMilliseconds(700);
+            var current = await FocusedElementInfo.QueryAsync(timeout).ConfigureAwait(false);
+            if (original?.RuntimeId is not { Length: > 0 } || current?.RuntimeId is { Length: > 0 } ||
+                current is { IsPassword: true } or { IsEnabled: false } or { ValueReadOnly: true } ||
+                cancellation.IsCancellationRequested) return current;
+            return await FocusedElementInfo.QueryAsync(timeout).ConfigureAwait(false);
         }
 
         private static async Task<InsertOutcome> InsertAsync(string text, TargetSnapshot start, FocusedElementInfo? startFocus,
@@ -226,7 +240,7 @@ namespace KoeType.Desktop
 
             uint fieldPid = 0;
             if (startFocus?.RuntimeId is not { Length: > 0 })
-                return InsertOutcome.Failed("入力欄を再確認できなかったため、入力していません。");
+                return InsertOutcome.Blocked(TargetGuard.UnverifiedField);
             if (field != IntPtr.Zero)
             {
                 GetWindowThreadProcessId(field, out fieldPid);
@@ -243,11 +257,11 @@ namespace KoeType.Desktop
                     // clipboard preparation, as close as possible to the single paste gesture.
                     string? stop = Check();
                     if (stop != null) return stop;
-                    var nowFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(600)).GetAwaiter().GetResult();
+                    var nowFocus = RecheckAsync(startFocus, cancellation).GetAwaiter().GetResult();
                     refusal = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
                     if (refusal != null) return refusal.Reason;
                     if (nowFocus?.RuntimeId is not { Length: > 0 })
-                        return "入力欄を再確認できなかったため、入力していません。";
+                        return (refusal = InsertOutcome.Blocked(TargetGuard.UnverifiedField)).Reason;
                     if (!Select()) return changed;
                     return Check();
                 },

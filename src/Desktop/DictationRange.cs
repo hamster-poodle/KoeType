@@ -160,7 +160,17 @@ internal sealed class DictationRange
         // it before the original key reaches the editor. Never synthesize the
         // user's key. The hook cannot wait indefinitely for an unresponsive app.
         if (Volatile.Read(ref ownedLength) == 0) return;
-        Task.Run(() => RestoreCaret(expected)).Wait(200);
+        var elapsed = Stopwatch.StartNew();
+        Task.Run(() =>
+        {
+            // The DOM can already have our selection before UIA reports it.
+            while (Volatile.Read(ref ownedLength) == expected.Length && elapsed.ElapsedMilliseconds < 200)
+            {
+                RestoreCaret(expected);
+                if (native || Volatile.Read(ref ownedLength) == 0 || !Current()) break;
+                Thread.Sleep(5);
+            }
+        }).Wait(200);
     }
 
     private void Collapse(string expected, TextPatternRange? range)

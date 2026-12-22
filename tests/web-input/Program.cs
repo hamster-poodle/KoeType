@@ -77,9 +77,13 @@ internal static class WebInputTests
                         await Task.Delay(25);
                 }
                 var page = new Page(process, (IntPtr)hwnd);
+                await Check(page, "rich", "cold", Path.Combine(folder, "cold.json"));
+                Console.WriteLine("PASS first dictation before WebView2 accessibility initialization");
                 await CheckFieldProperties(page);
                 foreach (string field in new[] { "rich", "plain" })
-                foreach (string test in new[] { "review", "continue", "switch", "switch-before-input", "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
+                foreach (string test in new[] { "quick-switch", "busy-switch", "busy-switch-back", "busy-start", "busy-stop",
+                    "unavailable", "switch-back", "refuse-first", "review", "continue",
+                    "switch", "switch-before-input", "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
                 {
                     Console.WriteLine($"RUN {field} / {test}");
                     await Check(page, field, test, Path.Combine(folder, $"{field}-{test}.json"));
@@ -144,7 +148,7 @@ internal static class WebInputTests
         Console.WriteLine("PASS fresh focus, read-only and password properties");
     }
 
-    private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected, int Appearances, bool Duplicate);
+    private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected, int Appearances, bool Duplicate, int Pastes);
 
     private sealed class Page(Process child, IntPtr window)
     {
@@ -239,34 +243,62 @@ internal static class WebInputTests
         // Wait for the accessibility tree to reflect the test fixture reset.
         // WebView2 publishes selection updates independently of script results.
         var ready = Stopwatch.StartNew();
-        while (true)
+        while (test != "cold")
         {
             if (await Task.Run(() => Ready(field, start.Value, prefix, test == "selected" ? "旧" : ""))) break;
             if (ready.Elapsed >= Timeout) throw new TimeoutException("WebView2 did not publish the initial caret");
             page.Guard(await page.Read(), field);
             await Task.Delay(25);
         }
-        page.Guard(await page.Read(), field, sending: true);
+        bool switching = test is "quick-switch" or "busy-switch" or "busy-switch-back";
+        string initial = switching ? test : test switch { "busy-start" => "busy", "refuse-first" => "refuse", _ => "read" };
+        page.Guard(await page.Read(initial), field, sending: true);
         controller.HandleHotkey();
         if (controller.Phase != DictationPhase.Recording) throw new InvalidOperationException(controller.LastNotice);
-        page.Guard(await page.Read(), field);
-        if (test == "switch-before-input")
+        if (test == "busy-stop")
+        {
+            await Task.Delay(350);
+            page.Guard(await page.Read("busy"), field, sending: true);
+        }
+        else if (!switching) page.Guard(await page.Read(), field);
+        if (switching || test is "switch-before-input" or "switch-back" or "unavailable" or "refuse-first")
         {
             var offers = new List<DictationResult>();
             controller.InputBlocked += offers.Add;
             var other = field == "plain" ? "rich" : "plain";
-            // Let the first focus query finish on the original editor.
+            var expected = test is "switch-before-input" or "busy-switch" or "quick-switch" ? other : field;
             await Task.Delay(850);
-            page.Guard(await page.Read("switch"), other);
+            if (switching || test == "refuse-first")
+                page.Guard(await page.Read(), expected);
+            else if (test == "unavailable")
+                page.Guard(await page.Read("unavailable"), field);
+            else
+            {
+                page.Guard(await page.Read("switch"), other);
+                if (test == "switch-back")
+                {
+                    await Task.Delay(550);
+                    page.Guard(await page.Read("moved"), field);
+                }
+            }
             var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             controller.StateChanged += (_, _) => { if (controller.Phase == DictationPhase.Idle) idle.TrySetResult(); };
             controller.HandleHotkey();
             await idle.Task.WaitAsync(Timeout);
             var state = await page.Read();
-            page.Guard(state, other);
+            page.Guard(state, expected);
+            if (test == "refuse-first")
+            {
+                if (state.Value != "前後" || state.Other != "前後" || state.Appearances != 0 || state.Pastes != 1 ||
+                    offers.Count != 0 || history.Latest is not { Status: ResultStatus.Unconfirmed, Text: Heard })
+                    throw new Exception($"Rejected first paste: {history.Latest?.Status}, attempts={state.Pastes}");
+                return;
+            }
             if (state.Value != "前後" || state.Other != "前後" || state.Appearances != 0 ||
-                offers is not [{ Status: ResultStatus.NotInserted, Text: Heard }] || offers[0] != history.Latest)
-                throw new Exception("Expected one copy offer and both editors unchanged");
+                state.Pastes != 0 || offers is not [{ Status: ResultStatus.NotInserted, Text: Heard }] || offers[0] != history.Latest)
+                throw new Exception($"Expected one copy offer and both editors unchanged: {state}, {history.Latest?.Status}");
+            if (test == "unavailable" && history.Latest.Note != TargetGuard.UnverifiedField)
+                throw new Exception($"Expected a field verification failure: {history.Latest.Note}");
             return;
         }
         controller.HandleHotkey();

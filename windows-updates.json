@@ -1,5 +1,5 @@
 {
-  "KoeType": "1.0.1-beta.14",
+  "KoeType": "1.0.1-beta.15",
   "HamType": "0.1.0-preview.21",
-  "Bundle": "HamType"
+  "Bundle": "KoeType"
 }

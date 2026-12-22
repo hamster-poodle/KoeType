@@ -82,55 +82,57 @@ namespace KoeType.Desktop
 
         public bool HasKeyboardFocus { get; private set; }
 
-        public static Task<FocusedElementInfo?> QueryAsync(TimeSpan timeout) => QueryAsync(timeout, null);
+        public static async Task<FocusedElementInfo?> QueryAsync(TimeSpan timeout, Action<AutomationElement?, FocusedElementInfo?>? afterQuery = null)
+        {
+            var query = BeginQuery(afterQuery);
+            try { return await query.WaitAsync(timeout).ConfigureAwait(false); }
+            catch (TimeoutException) { return null; }
+        }
 
         /// <summary>
         /// <paramref name="afterQuery"/> runs on the query thread only after the guard result is published,
         /// so a slow follow-up (indicator placement) never delays or loses the guard information.
         /// </summary>
-        public static async Task<FocusedElementInfo?> QueryAsync(TimeSpan timeout, Action<AutomationElement?, FocusedElementInfo?>? afterQuery)
+        public static Task<FocusedElementInfo?> BeginQuery(Action<AutomationElement?, FocusedElementInfo?>? afterQuery,
+            Task<IntPtr>? chromiumReady = null)
         {
-            Task<FocusedElementInfo?> query;
-            if (afterQuery == null)
+            if (afterQuery == null && chromiumReady == null) return Task.Run(() => Query(out _));
+            var published = new TaskCompletionSource<FocusedElementInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = Task.Run(async () =>
             {
-                query = Task.Run(() => Query(out _));
-            }
-            else
-            {
-                TaskCompletionSource<FocusedElementInfo?> published = new TaskCompletionSource<FocusedElementInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                query = published.Task;
-                _ = Task.Run(() =>
+                var info = Query(out var element);
+                if (chromiumReady != null && element != null && info is { IsPassword: false, IsEnabled: true,
+                    HasKeyboardFocus: true, ValueReadOnly: true } && info.ControlTypeId == ControlType.Document.Id)
                 {
-                    AutomationElement? element = null;
-                    FocusedElementInfo? info = null;
                     try
                     {
-                        info = Query(out element);
+                        // Only a discarded startup document can be replaced by the newly published editor.
+                        var host = await chromiumReady.WaitAsync(TimeSpan.FromMilliseconds(400)).ConfigureAwait(false);
+                        if (Unavailable(element) && TargetSnapshot.Capture().FocusWindow == host)
+                        {
+                            var edit = Query(out var next);
+                            NativeMethods.GetWindowThreadProcessId(host, out uint pid);
+                            if (edit is { HasKeyboardFocus: true, ValueReadOnly: false, IsPassword: false, IsEnabled: true } &&
+                                edit.ControlTypeId == ControlType.Edit.Id && pid != 0 && next?.Current.ProcessId == pid)
+                            {
+                                info = edit;
+                                element = next;
+                            }
+                        }
                     }
-                    finally
-                    {
-                        published.TrySetResult(info);
-                    }
+                    catch (Exception) { info = null; }
+                }
+                published.TrySetResult(info);
+                try { afterQuery?.Invoke(element, info); }
+                catch (Exception) { }
+            });
+            return published.Task;
+        }
 
-                    try
-                    {
-                        afterQuery(element, info);
-                    }
-                    catch (Exception)
-                    {
-                    }
-                });
-            }
-
-            Task finished = await Task.WhenAny(query, Task.Delay(timeout)).ConfigureAwait(false);
-            if (finished == query)
-            {
-                return await query.ConfigureAwait(false);
-            }
-
-            // A hung provider must not block dictation; observe the late result silently.
-            _ = query.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-            return null;
+        private static bool Unavailable(AutomationElement document)
+        {
+            try { _ = document.Current.HasKeyboardFocus; return false; }
+            catch (ElementNotAvailableException) { return true; }
         }
 
         // Fetch a fresh snapshot for each guard, with one cross-process request per field.
@@ -159,8 +161,13 @@ namespace KoeType.Desktop
 
                 var field = focused.Cached;
                 bool? readOnly = focused.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) as bool?;
-                if (readOnly == null && (bool)focused.GetCachedPropertyValue(AutomationElement.IsValuePatternAvailableProperty))
-                    return null;
+                if (!field.IsPassword && field.IsEnabled && readOnly == null &&
+                    (bool)focused.GetCachedPropertyValue(AutomationElement.IsValuePatternAvailableProperty))
+                {
+                    // Never substitute another focused element for an incomplete opening snapshot.
+                    readOnly = focused.GetCurrentPropertyValue(ValuePattern.IsReadOnlyProperty, true) as bool?;
+                    if (readOnly == null) return null;
+                }
                 return new FocusedElementInfo
                 {
                     RuntimeId = focused.GetRuntimeId(),
@@ -183,6 +190,9 @@ namespace KoeType.Desktop
         {
             return RuntimeId is { Length: > 0 } && other.RuntimeId != null && RuntimeId.SequenceEqual(other.RuntimeId);
         }
+
+        public bool DifferentElementFrom(FocusedElementInfo other) =>
+            RuntimeId is { Length: > 0 } && other.RuntimeId is { Length: > 0 } && !SameElementAs(other);
     }
 
     internal static class TargetGuard
@@ -218,7 +228,7 @@ namespace KoeType.Desktop
         private static readonly string[] ShellClasses = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd" };
 
         private static int? ownIntegrity;
-        private const string UnverifiedField = "入力欄を再確認できなかったため、入力していません。";
+        internal const string UnverifiedField = "入力欄を再確認できなかったため、入力していません。";
 
         /// <summary>Only a verified target can receive text. A blocked process can still offer manual copy.</summary>
         public static InsertOutcome? Check(TargetSnapshot start, FocusedElementInfo? startFocus, TargetSnapshot now, FocusedElementInfo? nowFocus)
@@ -263,7 +273,7 @@ namespace KoeType.Desktop
                 return InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。");
             }
 
-            if (startFocus?.RuntimeId is { Length: > 0 } && nowFocus?.RuntimeId is { Length: > 0 } && !startFocus.SameElementAs(nowFocus))
+            if (startFocus != null && nowFocus != null && startFocus.DifferentElementFrom(nowFocus))
             {
                 return InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。");
             }
@@ -307,8 +317,11 @@ namespace KoeType.Desktop
             // have an independent HWND and their own password/read-only style checks.
             if (!EditControlInsertion.IsStandardEdit(field) &&
                 (startFocus?.RuntimeId is not { Length: > 0 } || nowFocus?.RuntimeId is not { Length: > 0 }))
-                return InsertOutcome.Failed(UnverifiedField);
+                return InsertOutcome.Blocked(UnverifiedField);
 
+            if (startFocus?.ValueReadOnly == true && IsTextControl(startFocus.ControlTypeId) ||
+                nowFocus?.ValueReadOnly == true && IsTextControl(nowFocus.ControlTypeId))
+                return InsertOutcome.Failed("選ばれている欄は読み取り専用です。");
             FocusedElementInfo? focus = nowFocus ?? startFocus;
             if (focus != null)
             {
@@ -317,14 +330,7 @@ namespace KoeType.Desktop
                     return InsertOutcome.Failed("選ばれている欄は入力できない状態です。");
                 }
 
-                if (IsTextControl(focus.ControlTypeId))
-                {
-                    if (focus.ValueReadOnly == true)
-                    {
-                        return InsertOutcome.Failed("選ばれている欄は読み取り専用です。");
-                    }
-                }
-                else if (focus.ValueReadOnly != false && Array.IndexOf(NonTextControlTypes, focus.ControlTypeId) >= 0)
+                if (focus.ValueReadOnly != false && Array.IndexOf(NonTextControlTypes, focus.ControlTypeId) >= 0)
                 {
                     return InsertOutcome.Failed("文字を入力できる欄が選ばれていません。");
                 }

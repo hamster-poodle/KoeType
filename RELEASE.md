@@ -1,12 +1,12 @@
-# KoeType 1.0.1 Beta 14（Windows x64）
+# KoeType 1.0.1 Beta 15（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/KoeType-1.0.1-beta.14-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/KoeType-1.0.1-beta.14-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/KoeType-1.0.1-beta.15-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/KoeType-1.0.1-beta.15-Windows-x64.zip.sha256)
 
-**[HamType Preview 21とのセット版](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.21/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.21/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 21とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/HamType-KoeType-Windows-x64.zip.sha256)
 
-## 録音を止めてから文字が出るまでを短縮
+## 入力欄の確認が遅れたときなどの未入力を軽減
 
-コア数の多いPCでは、音声認識に最大16スレッドを使います。ブラウザーなどへの入力時は、入力欄の状態をまとめて取得し、確認が済み次第、貼り付けに進みます。入力直前の再確認とクリップボードの復元は引き続き行います。
+Windowsの入力欄の確認が一時的に遅くなったり、識別情報が一時的に欠けたりする条件へ対応しました。録音を始めた入力欄を確認できた場合のみ一度だけ入力し、実際に別の入力欄へ移った場合は自動入力を中止します。入力欄を確認できずに未入力となった場合も、画面右下に「最後の結果をコピー」を表示します。すべての未入力が解消するわけではありません。
 
 ## 新版をWindowsの通知でお知らせ
 
@@ -30,4 +30,4 @@
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.14/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.14/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.15/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.15/THIRD_PARTY.md)

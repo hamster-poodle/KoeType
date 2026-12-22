@@ -233,8 +233,8 @@ namespace KoeType.Desktop
             TaskCompletionSource<TypingAnchor?>? uiaAnchor = IndicatorPlacement.IsDecisive(win32Anchor, target)
                 ? null
                 : new TaskCompletionSource<TypingAnchor?>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task<FocusedElementInfo?> startFocus = FocusedElementInfo.QueryAsync(
-                TimeSpan.FromMilliseconds(800),
+            // The opening request can complete while the user speaks. Bound the wait only once we need it.
+            spellingKeys = new SpellingKeys(target,
                 uiaAnchor == null ? null : (element, info) => uiaAnchor.TrySetResult(IndicatorPlacement.Probe(element, info, target)));
             DictationCapture session;
             try
@@ -253,7 +253,6 @@ namespace KoeType.Desktop
             Program.EnsureRecognitionPriority();
             MarkState state = new MarkState(target, win32Anchor, uiaAnchor?.Task);
             mark = state;
-            spellingKeys = new SpellingKeys(target, startFocus);
             recordingKey = (hotkeys.Gesture ?? current.Hotkey).VirtualKey;
 
             // Shown while recording when other sounds couldn't all be muted; nothing claims they were.
@@ -261,7 +260,7 @@ namespace KoeType.Desktop
             SetPhase(DictationPhase.Recording, outputNotice);
 
             _ = ShowIndicatorWhenPlacedAsync(session, state);
-            _ = RunSessionAsync(session, state, startFocus, speechLanguage);
+            _ = RunSessionAsync(session, state, spellingKeys.Original, speechLanguage);
         }
 
         private async Task ShowIndicatorWhenPlacedAsync(DictationCapture session, MarkState state)

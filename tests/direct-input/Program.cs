@@ -228,11 +228,19 @@ internal static class DirectInputTests
             "a separately hosted, elevated field is blocked too");
         Expect(Check(null, null) is { OfferCopy: true } unknown && unknown.Reason != blocked?.Reason,
             "an unreadable token refuses input without asserting elevation");
-        Expect(Check(normal, normal) is { OfferCopy: false } && Check(normal, normal, field) == null,
-            "normal access still requires a verified field");
+        Expect(Check(normal, normal) is { OfferCopy: true, Status: ResultStatus.NotInserted } &&
+            TargetGuard.CheckField(IntPtr.Zero, null, field, normal, normal, normal) is { OfferCopy: true } &&
+            TargetGuard.CheckField(IntPtr.Zero, field, null, normal, normal, normal) is { OfferCopy: true } &&
+            Check(normal, normal, field) == null, "missing field identity at either end offers a copy without typing");
+        var unknownField = new FocusedElementInfo { RuntimeId = [], IsEnabled = true };
+        Expect(!field.DifferentElementFrom(unknownField) && !field.SameElementAs(unknownField) &&
+            TargetGuard.CheckField(IntPtr.Zero, field, unknownField, normal, normal, normal) is { OfferCopy: true },
+            "an incomplete focus event proves neither a switch nor permission to type");
         field.ValueReadOnly = true;
-        Expect(Check(normal, normal, field) is { OfferCopy: false, Reason: "選ばれている欄は読み取り専用です。" },
-            "read-only is not a permission prompt");
+        var unlocked = new FocusedElementInfo { RuntimeId = field.RuntimeId, ControlTypeId = field.ControlTypeId, IsEnabled = true, ValueReadOnly = false };
+        Expect(Check(normal, normal, field) is { OfferCopy: false, Reason: "選ばれている欄は読み取り専用です。" } &&
+            TargetGuard.CheckField(IntPtr.Zero, field, unlocked, normal, normal, normal) is { OfferCopy: false },
+            "a read-only field at either end prevents insertion without a permission prompt");
         if (blocked == null) return;
 
         var history = new ResultHistory();

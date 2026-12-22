@@ -267,7 +267,10 @@ internal sealed class DictationRange
         // Chromium can represent the end caret with an extra boundary after
         // the final text node. Accept only a zero-text gap in this same edit
         // control, one character step back and forward from the document end.
-        if (!selection.GetEnclosingElement().Equals(element)) return false;
+        var enclosing = selection.GetEnclosingElement();
+        // A contenteditable caret can belong to the editor's final text node.
+        if (!element.Equals(enclosing) && (enclosing.Current.ControlType != ControlType.Text ||
+            !element.Equals(TreeWalker.RawViewWalker.GetParent(enclosing)))) return false;
         var gap = selection.Clone();
         gap.MoveEndpointByRange(Start, document, End);
         if (gap.GetText(1) != "") return false;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
+using Hamster;
 using Microsoft.Win32;
 
 namespace KoeType.Desktop
@@ -24,6 +25,7 @@ namespace KoeType.Desktop
         private readonly ToolStripMenuItem cancelItem;
         private readonly ToolStripMenuItem copyLastItem;
         private readonly ToolStripMenuItem openItem;
+        private readonly UpdatesMenu updates = new(WindowsUpdates.Current);
         private readonly ToolStripMenuItem exitItem;
         private MainWindow? window;
         private InputAccessNotice? inputNotice;
@@ -79,6 +81,7 @@ namespace KoeType.Desktop
                 copyLastItem,
                 new ToolStripSeparator(),
                 openItem,
+                updates,
                 exitItem,
             });
             menu.Opening += (_, _) => UpdateMenu();
@@ -105,6 +108,7 @@ namespace KoeType.Desktop
             hotkeys.TrySetDictationHotkey(settings.Hotkey);
             UpdateTray();
             tray.Visible = true;
+            updates.Watch(tray, ui, controller);
 
             instance.ListenForShowRequests(() => ui.Post(_ => ShowMainWindow(), null));
 
@@ -225,6 +229,7 @@ namespace KoeType.Desktop
             stopItem.ShortcutKeyDisplayString = hk;
             cancelItem.ShortcutKeyDisplayString = "Esc";
             copyLastItem.Enabled = history.Latest != null;
+            updates.RefreshItems();
         }
 
         private string StatusText()

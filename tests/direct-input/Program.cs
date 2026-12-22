@@ -36,6 +36,7 @@ internal static class DirectInputTests
         string folder = Directory.CreateTempSubdirectory("koetype-direct-").FullName;
         try
         {
+            Updates(folder);
             Legacy(folder);
             Rules(folder);
             using var context = new ApplicationContext();
@@ -54,6 +55,30 @@ internal static class DirectInputTests
         finally { Directory.Delete(folder, true); }
         Console.WriteLine(failures == 0 ? "ALL PASS" : $"{failures} FAILED");
         return failures == 0 ? 0 : 1;
+    }
+
+    private static void Updates(string folder)
+    {
+        string cache = Directory.CreateDirectory(Path.Combine(folder, "updates")).FullName;
+        using var http = new System.Net.Http.HttpClient();
+        var checks = new Hamster.WindowsUpdates("KoeType", "1.0.1-beta.13", folder, cache, http);
+        using var menu = new UpdatesMenu(checks);
+        menu.RefreshItems();
+        var items = menu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
+        Expect(menu.Text == "更新" && !items[0].Available && items[1].Text == "更新を確認" && items[2].Checked,
+            "tray offers manual and automatic checks without a release link before detection");
+        items[2].PerformClick();
+        menu.RefreshItems();
+        Expect(!checks.Automatic && !items[2].Checked, "automatic update toggle disables checks");
+        File.WriteAllText(Path.Combine(cache, "windows-updates.json"),
+            """{"KoeType":"1.0.1-beta.14","HamType":"0.1.0-preview.17","Bundle":"KoeType"}""");
+        menu.RefreshItems();
+        Expect(menu.Text?.Contains("KoeType 1.0.1 Beta 14") == true && items[0].Available && items[0].Text == "配布ページを開く",
+            "missed update remains accessible in the tray");
+        UiLanguage.Apply("en");
+        menu.RefreshItems();
+        Expect(items[0].Text == "Open release page" && items[1].Text == "Check for updates", "update menu changes language");
+        UiLanguage.Apply("ja");
     }
 
     private static readonly (string Key, string Ja, string En)[] Strings =

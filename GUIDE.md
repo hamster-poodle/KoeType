@@ -20,7 +20,13 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.12-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.13-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+
+### 更新通知
+
+Windows版は新版が出ると、Windowsの通知からGitHubの配布ページを開けます。通知を見逃したときは、通知領域のKoeTypeを右クリックし、**更新 → 配布ページを開く** を選びます。セット版では、どちらかのアプリが新しくなるとセット版のあるページを案内します。
+
+**更新 → 更新を確認** で今すぐ確認できます。**更新を自動で確認** は初期設定でオンです。利用中は1日1回、GitHubから[公開版の情報](https://raw.githubusercontent.com/hamster-poodle/KoeType/main/windows-updates.json)を取得します。接続できないときは1時間以上空けて再確認します。音声・認識結果・辞書は送りません。自動でダウンロードやインストールをしたり、KoeTypeを終了したりすることはありません。
 
 **更新する場合：** 残したい履歴は先にコピーし、KoeTypeを終了します。新版は空のフォルダに展開してください。自動起動を設定していて保存場所を変えた場合は、新版から自動起動を設定し直してください。
 
@@ -137,6 +143,7 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 | --- | --- |
 | 設定 | `%APPDATA%\KoeType\desktop-settings.json` |
 | HamTypeと共通の要注意語 | `%LOCALAPPDATA%\Hamster\Spelling.json` |
+| 更新確認の設定・公開版の情報・通知済みの版 | `%LOCALAPPDATA%\Hamster\Updates` |
 | 動作・エラーの記録 | `%LOCALAPPDATA%\KoeType\logs` |
 
 初回保存時に旧版の `KoeType\dictionary.json` と `HamType\words.json` の登録もまとめます。共通辞書から削除した組はHamTypeでも使えなくなります。アンインストールは自動起動をオフにしてから終了し、展開したフォルダを削除してください。
@@ -147,6 +154,8 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 
 - **Windows x64 (beta):** Run `KoeType.exe`. The default recording key is **Copilot**. If your keyboard lacks this key, open KoeType in the notification area and choose **Settings → Recording key**. Press **Esc** to cancel a recording.
 - **Mac (Apple Silicon, macOS 14+, development build):** Move `KoeType.app` to Applications, open it, and allow Microphone and Accessibility access. The default shortcut is **Control + Option + Space**. This build is not notarized.
+
+On Windows, right-click the tray icon and choose **Updates** to check now, reopen an available release or turn off daily checks. Only public version information is fetched from GitHub. No audio, text or dictionary is sent. Installation is manual.
 
 Place the cursor in a text field. Press the recording shortcut, speak, then press it again. On Windows, the text appears in the field. Keep typing or start another recording without pressing Enter. KoeType does not send your message. If the text does not reach its field, open **History** to copy it.
 
@@ -174,6 +183,8 @@ Windows x64、[.NET 10 SDK（x64）](https://dotnet.microsoft.com/download/dotne
 ```
 
 通常のビルド先は `app` です。モデルと推論ライブラリは不足時に固定版の配布元から取得し、SHA-256 を照合します。通常ビルドの実行には.NET 10 Desktop Runtimeが必要です。配布用には `.\build.ps1 -Package` を実行します。別の空の作業フォルダで.NETを同梱し、リポジトリ直下に `KoeType-Windows-x64.zip` と `.zip.sha256` を生成します。ファイル名に版番号を付けるには `.\build.ps1 -Package -Versioned` を使います。
+
+Windows版の公開時は `windows-updates.json` に両アプリの版と、セット版を置くリポジトリ名（`Bundle`）を指定します。`dotnet run --project tests/updates` で更新判定を確認できます。単体版とセット版のZIP・SHA-256をリリースに公開し、リンクを確認してから `main` に版情報を反映します。
 
 | 用途 | 使用しているもの |
 | --- | --- |

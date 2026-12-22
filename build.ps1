@@ -1,4 +1,4 @@
-# Build the local Windows x64 application. Nothing is downloaded at app startup.
+# Build the local Windows x64 application.
 [CmdletBinding()]
 param([switch]$AssetsOnly, [switch]$Package, [switch]$Versioned, [string]$BundleDirectory)
 $ErrorActionPreference = 'Stop'
@@ -148,6 +148,23 @@ if (!$AssetsOnly) {
     }
     if (!$Package) { Write-Output (Join-Path $app 'KoeType.exe'); return }
 
+    if ($Versioned -or $BundleDirectory) {
+        $updatesPath = "$PSScriptRoot\windows-updates.json"
+        if ($BundleDirectory) {
+            # HamType will check and install this same snapshot.
+            [IO.File]::Copy($updatesPath, "$app\windows-updates.json")
+            $updatesPath = "$app\windows-updates.json"
+        }
+        $updates = Get-Content -LiteralPath $updatesPath -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+        if ($updates['Bundle'] -isnot [string] -or $updates['Bundle'] -cnotin 'KoeType','HamType') {
+            throw 'Invalid Bundle in windows-updates.json: expected KoeType or HamType.'
+        }
+        $version = [Diagnostics.FileVersionInfo]::GetVersionInfo("$app\KoeType.dll").ProductVersion.Split('+')[0]
+        if (!$version -or ![object]::Equals($version, $updates['KoeType'])) {
+            throw "KoeType.dll ($version) does not match windows-updates.json ($($updates['KoeType']))."
+        }
+    }
+
     $libraries = (Get-Content -LiteralPath "$app\KoeType.deps.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys
     foreach ($pack in 'netcore','windowsdesktop','tensors') {
         $id = if ($pack -eq 'tensors') { 'System.Numerics.Tensors' } else { "runtimepack.Microsoft.$pack.App.Runtime.win-x64" }
@@ -178,7 +195,6 @@ if (!$AssetsOnly) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zipName = 'KoeType-Windows-x64.zip'
     if ($Versioned) {
-        $version = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot 'src/KoeType.csproj'))).Project.PropertyGroup.Version
         $zipName = "KoeType-$version-Windows-x64.zip"
     }
     $zip = Join-Path $PSScriptRoot $zipName

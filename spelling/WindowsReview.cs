@@ -61,7 +61,7 @@ public sealed partial class WindowsCandidates
             if (source == "天武" && !forms.Contains("天賦"))
             {
                 int index = Array.BinarySearch(offsets, start);
-                if (index >= 0 && words[index].InExpression) forms = [.. forms, "天賦"];
+                if (index >= 0 && index < words.Count && words[index].InExpression) forms = [.. forms, "天賦"];
             }
             return new(start, source, forms, reading);
         }

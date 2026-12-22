@@ -264,6 +264,8 @@ namespace KoeType
             TranscribeNative.ModelLoadParamsInit(&load);
             load.Backend = TranscribeNative.BackendCpu;
             load.Device = IntPtr.Zero;
+            // Keep weights in the recognizer instead of faulting them back from the model file during a decode.
+            if (OperatingSystem.IsWindows()) load.NoMmap = 1;
 
             byte[] path = TranscribeNative.Utf8(fullModelPath);
             IntPtr model = IntPtr.Zero;

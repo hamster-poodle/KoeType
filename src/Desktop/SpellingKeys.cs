@@ -158,10 +158,11 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     public bool CheckTarget()
     {
         if (stopped || disposed || Failure != null) return false;
+        if (original.IsCompletedSuccessfully && original.Result is { } field && !CheckField(field)) return false;
         var now = TargetSnapshot.Capture();
         if (now.Foreground == target.Foreground && now.ProcessId == target.ProcessId &&
             now.ThreadId == target.ThreadId && now.FocusWindow == target.FocusWindow && !now.InMenu) return true;
-        Fail("入力欄の選択が変わったため、入力していません。");
+        Fail(InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。"));
         return false;
     }
 
@@ -169,20 +170,22 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     {
         if (!CheckTarget() || !original.IsCompletedSuccessfully || Environment.TickCount64 < nextCheck) return;
         var focus = original.Result;
-        if (focus?.IsPassword == true || focus?.IsEnabled == false)
-        {
-            Fail(focus.IsPassword ? "パスワード欄には入力しません。" : "選ばれている欄は入力できない状態です。");
-            return;
-        }
         // Web fields can share an HWND. Final insertion also checks the UIA
         // identity again, independently of this early release of the keys.
         if (nativeField || focus?.RuntimeId is not { Length: > 0 }) return;
         nextCheck = long.MaxValue;
         var current = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(400));
         if (disposed || stopped) return;
-        if (current != null && (!focus.SameElementAs(current) || current.IsPassword || !current.IsEnabled))
-            Fail("入力欄の選択が変わったため、入力していません。");
+        if (current != null && CheckField(current) && !focus.SameElementAs(current))
+            Fail(InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。"));
         nextCheck = Environment.TickCount64 + 250;
+    }
+
+    private bool CheckField(FocusedElementInfo field)
+    {
+        if (field.IsEnabled && !field.IsPassword) return true;
+        Fail(InsertOutcome.Failed(field.IsPassword ? "パスワード欄には入力しません。" : "選ばれている欄は入力できない状態です。"));
+        return false;
     }
 
     private void Unregister()
@@ -201,9 +204,9 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         keyboardHook = mouseHook = IntPtr.Zero;
     }
 
-    private void Fail(string reason)
+    private void Fail(InsertOutcome outcome)
     {
-        Failure = InsertOutcome.Failed(reason);
+        Failure = outcome;
         Release();
         lost.Cancel();
     }

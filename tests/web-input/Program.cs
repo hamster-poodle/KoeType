@@ -78,7 +78,7 @@ internal static class WebInputTests
                 }
                 var page = new Page(process, (IntPtr)hwnd);
                 foreach (string field in new[] { "rich", "plain" })
-                foreach (string test in new[] { "review", "continue", "switch", "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
+                foreach (string test in new[] { "review", "continue", "switch", "switch-before-input", "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
                 {
                     Console.WriteLine($"RUN {field} / {test}");
                     await Check(page, field, test, Path.Combine(folder, $"{field}-{test}.json"));
@@ -224,6 +224,25 @@ internal static class WebInputTests
         controller.HandleHotkey();
         if (controller.Phase != DictationPhase.Recording) throw new InvalidOperationException(controller.LastNotice);
         page.Guard(await page.Read(), field);
+        if (test == "switch-before-input")
+        {
+            var offers = new List<DictationResult>();
+            controller.InputBlocked += offers.Add;
+            var other = field == "plain" ? "rich" : "plain";
+            // Let the first focus query finish on the original editor.
+            await Task.Delay(850);
+            page.Guard(await page.Read("switch"), other);
+            var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            controller.StateChanged += (_, _) => { if (controller.Phase == DictationPhase.Idle) idle.TrySetResult(); };
+            controller.HandleHotkey();
+            await idle.Task.WaitAsync(Timeout);
+            var state = await page.Read();
+            page.Guard(state, other);
+            if (state.Value != "前後" || state.Other != "前後" || state.Appearances != 0 ||
+                offers is not [{ Status: ResultStatus.NotInserted, Text: Heard }] || offers[0] != history.Latest)
+                throw new Exception("Expected one copy offer and both editors unchanged");
+            return;
+        }
         controller.HandleHotkey();
         await Expect(field, text, Heard, true);
         switch (test)

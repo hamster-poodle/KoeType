@@ -20,10 +20,16 @@ internal sealed class DictationService : IDictationService, IDisposable
     private readonly object gate = new();
     private readonly string assets = FindAssets();
     private readonly List<string> engines = new();
-    private MultilingualRecognizer? recognizer;
+    private Task<MultilingualRecognizer> recognizer;
     private SortedSet<string>? speechLanguages;
     private DictationCapture? current;
     private bool disposed;
+
+    // Start reading the model before the first recording. Only the decoder waits for it.
+    public DictationService() => recognizer = LoadRecognizerAsync();
+
+    private Task<MultilingualRecognizer> LoadRecognizerAsync() => Task.Run(() =>
+        new MultilingualRecognizer(Path.Combine(assets, "native"), Path.Combine(assets, "models")));
 
     /// <summary>
     /// Language codes Start accepts as an explicit spoken language, read from the bundled models' headers.
@@ -123,10 +129,13 @@ internal sealed class DictationService : IDictationService, IDisposable
     private string Recognize(float[] samples, RecordingLanguage language, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        // Only one capture can run at a time. Keep its models warm across dictations.
-        MultilingualRecognizer? engine;
-        lock (gate) engine = recognizer;
-        engine ??= CreateRecognizer();
+        // There is only one decoding worker. A failed preload must not poison later recordings.
+        if (recognizer.IsFaulted)
+        {
+            _ = recognizer.Exception;
+            recognizer = LoadRecognizerAsync();
+        }
+        var engine = recognizer.WaitAsync(token).GetAwaiter().GetResult();
         string text = engine.Transcribe(samples, language, token);
         if (engine.LastRun is { } run)
         {
@@ -138,27 +147,6 @@ internal sealed class DictationService : IDictationService, IDisposable
         }
 
         return text;
-    }
-
-    private MultilingualRecognizer CreateRecognizer()
-    {
-        // Loading takes a while; don't hold the gate. If the service was disposed meanwhile,
-        // release the new engine here because Dispose has already run.
-        var created = new MultilingualRecognizer(Path.Combine(assets, "native"), Path.Combine(assets, "models"));
-        lock (gate)
-        {
-            if (!disposed && recognizer == null)
-            {
-                recognizer = created;
-                return created;
-            }
-        }
-        created.Dispose();
-        lock (gate)
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            return recognizer!;
-        }
     }
 
     private static string FindAssets()
@@ -189,12 +177,11 @@ internal sealed class DictationService : IDictationService, IDisposable
             try { capture.Completion.GetAwaiter().GetResult(); }
             catch (Exception) when (capture.Completion.IsCanceled || capture.Completion.IsFaulted) { }
         }
-        MultilingualRecognizer? engine;
-        lock (gate)
+        // A cancelled first recording can finish before the model has loaded.
+        _ = recognizer.ContinueWith(task =>
         {
-            engine = recognizer;
-            recognizer = null;
-        }
-        engine?.Dispose();
+            if (task.IsCompletedSuccessfully) task.Result.Dispose();
+            else _ = task.Exception;
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }

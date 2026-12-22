@@ -357,9 +357,9 @@ internal static class DirectInputTests
             Task<FocusedElementInfo?> startFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(800));
             var original = new FocusedElementInfo { RuntimeId = new[] { 3, 1 }, IsEnabled = true };
             var other = new FocusedElementInfo { RuntimeId = new[] { 3, 2 }, IsEnabled = true };
-            Expect(TargetGuard.Check(start, original, start, other) is { OfferCopy: false }, "different UI fields in the same window are refused");
+            Expect(TargetGuard.Check(start, original, start, other) is { Status: ResultStatus.NotInserted, OfferCopy: true },
+                "switching fields blocks insertion and offers the result for copying");
             original.IsPassword = true;
-            other.RuntimeId = original.RuntimeId;
             Expect(TargetGuard.Check(start, original, start, other) is { OfferCopy: false }, "a password field at recording start is refused");
             original.IsPassword = false;
             other.IsPassword = true;
@@ -782,8 +782,17 @@ internal static class DirectInputTests
         // before the result arrives. Do not insert a stale transcript.
         using (var resume = new ManualResetEventSlim())
         {
+            var offers = new List<DictationResult>();
+            controller.InputBlocked += offers.Add;
             service.Decode = (_, token) => { resume.Wait(TimeSpan.FromSeconds(3), token); return "紙。"; };
-            controller.HandleHotkey();
+            using (var process = Process.GetCurrentProcess())
+            {
+                process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                controller.HandleHotkey();
+                process.Refresh();
+                Expect(process.PriorityClass == ProcessPriorityClass.AboveNormal,
+                    "recording restores recognition priority after an idle demotion");
+            }
             controller.HandleHotkey();
             await Until(() => controller.Phase == DictationPhase.Transcribing, "start recognition");
             Key(start, Keys.Enter);
@@ -802,6 +811,9 @@ internal static class DirectInputTests
             Expect(history.Latest is { Status: ResultStatus.NotInserted, Text: "紙。" } &&
                 Read(output) == committed && Read(output + ".other") == "" && KeysMatch() && !controller.CanReconvert,
                 "focus change during recognition prevents insertion even after returning to the original field");
+            controller.InputBlocked -= offers.Add;
+            Expect(offers.Count == 1 && offers[0] == history.Latest,
+                "a delayed result blocked by a focus change is offered for copying exactly once");
         }
 
         using var release = new ManualResetEventSlim();

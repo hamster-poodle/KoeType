@@ -99,6 +99,11 @@ internal static class AutomaticSpellingTests
                     dictionary.Index.Candidates("じっさい", "") is ["実才", "実際", "実祭"] &&
                     dictionary.Index.Candidates("さい", "") is ["際", "才"],
                     "only a unique, explicit whole-word reading can be learned after timeout");
+                dictionary.Replace([new(["天武", "天夢"], "てんむ")]);
+                var unparsed = await windows.TranscriptionAsync("天武の才", dictionary.Index, null, default);
+                var menu = await windows.ReviewAsync(unparsed, dictionary.Index, true, default);
+                expect(menu is [{ Source: "天武", Candidates: ["天武", "天夢"] }],
+                    "a missing Windows analysis keeps a registered name at the start of the transcript");
             }
             finally { readers.Release(2); }
         }

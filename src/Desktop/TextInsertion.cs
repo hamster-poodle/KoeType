@@ -181,14 +181,20 @@ namespace KoeType.Desktop
             int hotkeyVirtualKey, CancellationToken cancellation, Action? onInputDispatched, Replacement? replacement, DictationRange? range)
         {
             const string changed = "入力欄の選択が変わったため、入力していません。";
-            string? Check() => replacement?.IsCurrent() == false ? changed : StillSameTarget(start, hotkeyVirtualKey, cancellation);
+            InsertOutcome? refusal = null;
+            string? Check()
+            {
+                if (replacement?.IsCurrent() == false) return changed;
+                refusal = StillSameTarget(start, hotkeyVirtualKey, cancellation);
+                return refusal?.Reason;
+            }
             bool Select() => replacement == null || replacement.Range.Select(replacement.Expected, text.Length, () => Check() == null);
             string? CheckSelection() => replacement != null && !replacement.Range.IsSelected(replacement.Expected) ? changed : Check();
             void Restore() => replacement?.Range.RestoreCaret(replacement.Expected);
             string? problem = Check();
             if (problem != null)
             {
-                return InsertOutcome.Failed(problem);
+                return refusal ?? InsertOutcome.Failed(problem);
             }
 
             IntPtr field = start.FocusWindow;
@@ -209,7 +215,7 @@ namespace KoeType.Desktop
                     case EditInsertStatus.Partial:
                         return InsertOutcome.Failed(edit.Reason ?? string.Empty, edit.Inserted, text.Length);
                     case EditInsertStatus.Refused:
-                        return InsertOutcome.Failed(edit.Reason ?? string.Empty, 0, text.Length);
+                        return refusal ?? InsertOutcome.Failed(edit.Reason ?? string.Empty, 0, text.Length);
                     case EditInsertStatus.Unknown:
                         return InsertOutcome.Unconfirmed(edit.Reason ?? "入力先を確認してください。", text.Length);
                 }
@@ -227,7 +233,6 @@ namespace KoeType.Desktop
             }
 
             uint[] readers = fieldPid != 0 && fieldPid != start.ProcessId ? new[] { start.ProcessId, fieldPid } : new[] { start.ProcessId };
-            InsertOutcome? refusal = null;
             PasteOutcome paste = await ClipboardPaste.RunAsync(
                 text,
                 start.Foreground,
@@ -270,23 +275,23 @@ namespace KoeType.Desktop
         }
 
         /// <summary>Thread-agnostic Win32 re-check right before anything reaches the target.</summary>
-        private static string? StillSameTarget(TargetSnapshot start, int hotkeyVirtualKey, CancellationToken cancellation)
+        private static InsertOutcome? StillSameTarget(TargetSnapshot start, int hotkeyVirtualKey, CancellationToken cancellation)
         {
             if (cancellation.IsCancellationRequested)
             {
-                return "取り消したため、入力していません。";
+                return InsertOutcome.Failed("取り消したため、入力していません。");
             }
 
             TargetSnapshot now = TargetSnapshot.Capture();
             if (now.Foreground != start.Foreground || now.ProcessId != start.ProcessId || now.InMenu ||
                 (start.FocusWindow != IntPtr.Zero && now.FocusWindow != start.FocusWindow))
             {
-                return "入力先が変わったため、入力していません。";
+                return InsertOutcome.Blocked("入力先が変わったため、入力していません。");
             }
 
             if (AnyKeyHeld(hotkeyVirtualKey))
             {
-                return "キーが押されたため、入力していません。";
+                return InsertOutcome.Failed("キーが押されたため、入力していません。");
             }
 
             return null;

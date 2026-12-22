@@ -226,9 +226,14 @@ namespace KoeType.Desktop
                 return InsertOutcome.Failed("入力先のウィンドウが閉じられました。");
             }
 
+            if (startFocus?.IsPassword == true || nowFocus?.IsPassword == true)
+            {
+                return InsertOutcome.Failed("パスワード欄には入力しません。");
+            }
+
             if (now.Foreground != start.Foreground || now.ProcessId != start.ProcessId || now.ThreadId != start.ThreadId)
             {
-                return InsertOutcome.Failed("話し始めたときと別のウィンドウが前面にあるため、入力していません。");
+                return InsertOutcome.Blocked("話し始めたときと別のウィンドウが前面にあるため、入力していません。");
             }
 
             if (NativeMethods.IsIconic(start.Foreground) || !NativeMethods.IsWindowVisible(start.Foreground))
@@ -243,17 +248,12 @@ namespace KoeType.Desktop
 
             if (start.FocusWindow != IntPtr.Zero && now.FocusWindow != start.FocusWindow)
             {
-                return InsertOutcome.Failed("入力欄の選択が変わったため、入力していません。");
-            }
-
-            if (startFocus?.IsPassword == true || nowFocus?.IsPassword == true)
-            {
-                return InsertOutcome.Failed("パスワード欄には入力しません。");
+                return InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。");
             }
 
             if (startFocus?.RuntimeId is { Length: > 0 } && nowFocus?.RuntimeId is { Length: > 0 } && !startFocus.SameElementAs(nowFocus))
             {
-                return InsertOutcome.Failed("入力欄の選択が変わったため、入力していません。");
+                return InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。");
             }
 
             foreach (string shellClass in ShellClasses)

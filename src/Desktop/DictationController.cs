@@ -249,6 +249,8 @@ namespace KoeType.Desktop
             }
 
             capture = session;
+            // Windows may have lowered the resident process's priority since startup.
+            Program.EnsureRecognitionPriority();
             MarkState state = new MarkState(target, win32Anchor, uiaAnchor?.Task);
             mark = state;
             spellingKeys = new SpellingKeys(target, startFocus);
@@ -396,6 +398,8 @@ namespace KoeType.Desktop
                     try
                     {
                         outcome = await InsertResultAsync(result, state, startFocus, speechLanguage, cancellation.Token);
+                        if (outcome.OfferCopy && cancellation.IsCancellationRequested)
+                            outcome = InsertOutcome.Failed("取り消したため、入力していません。");
                     }
                     catch (Exception ex)
                     {

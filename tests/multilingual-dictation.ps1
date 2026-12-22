@@ -23,8 +23,15 @@ $greeting = (Resolve-Path -LiteralPath $KoreanGreeting).Path
 Add-Type -AssemblyName System.Windows.Forms
 [void][Reflection.Assembly]::LoadFrom((Join-Path $app 'NAudio.Core.dll'))
 $product = [Reflection.Assembly]::LoadFrom((Resolve-Path $AssemblyPath).Path)
-$engine = [Activator]::CreateInstance($product.GetType('KoeType.MultilingualRecognizer', $true),
-    [string[]]@((Join-Path $app 'native'), (Join-Path $app 'models')))
+$serviceType = $product.GetType('KoeType.DictationService', $true)
+$base = [AppContext]::GetData('APP_CONTEXT_BASE_DIRECTORY')
+try {
+    [AppContext]::SetData('APP_CONTEXT_BASE_DIRECTORY', $app)
+    $service = [Activator]::CreateInstance($serviceType)
+} finally { [AppContext]::SetData('APP_CONTEXT_BASE_DIRECTORY', $base) }
+$flags = [Reflection.BindingFlags]'Instance,NonPublic'
+$preload = $serviceType.GetField('recognizer', $flags).GetValue($service)
+$decode = $serviceType.GetMethod('Recognize', $flags)
 $ui = $product.GetType('KoeType.Desktop.UiLanguage', $true).GetMethod('Apply')
 
 $scripts = @{
@@ -73,11 +80,13 @@ function Invoke-Recording([string[]]$Clips, [string]$Requested) {
     # -Requested fixes the spoken language for this recording (the engine API); otherwise it is identified.
     $recording = New-Recording $Requested
     $windows = [Collections.Generic.List[object]]::new()
-    $recognizer = $engine
+    $recognizer = $service
+    $method = $decode
+    $loaded = $preload
     $recognize = [Func[single[], Threading.CancellationToken, string]] {
         param($samples, $token)
-        $text = $recognizer.Transcribe($samples, $recording, $token)
-        if ($recognizer.LastRun) { $windows.Add($recognizer.LastRun) }
+        $text = $method.Invoke($recognizer, @($samples, $recording, $token))
+        if ($loaded.Result.LastRun) { $windows.Add($loaded.Result.LastRun) }
         $text
     }.GetNewClosure()
     $buffer = [Activator]::CreateInstance($product.GetType('KoeType.AudioBuffer', $true), $true)
@@ -133,8 +142,12 @@ function Test-Recording([string[]]$Clips, [string]$Language, [string[]]$Contains
 }
 
 try {
+    if ($preload -isnot [Threading.Tasks.Task] -or $service.Engines.Count) { throw 'Expected preload before the first recording' }
     [void]$ui.Invoke($null, @('ja'))
     Test-Recording @($greeting) 'ko' @('안녕하세요')
+    $engine = $preload.GetAwaiter().GetResult()
+    if (!$engine.LastRun -or $service.Engines[0] -ne 'cohere') { throw 'First recording did not use the preloaded model' }
+    'PASS  first recording uses the preloaded model'
     Test-Recording @('fleurs-ja.wav') 'ja' @('インターネット', '検索')
     Test-Recording @('jfk.wav') 'en' @('fellow Americans', 'country')
     Test-Recording @($greeting) 'ko' @('안녕하세요')
@@ -190,5 +203,5 @@ try {
         [Reflection.BindingFlags]'Static,Public,NonPublic').Invoke($null, [object[]]@([string](Join-Path $app 'native'), [string](Join-Path $app 'models')))
     $want = 'ar de el en es fr it ja ko nl pl pt vi zh'
     if ((@($offered) -join ' ') -eq $want) { "PASS  speech languages: $want" } else { $script:failures++; "FAIL  speech languages: $(@($offered) -join ' ')" }
-} finally { $engine.Dispose() }
+} finally { $service.Dispose() }
 if ($script:failures) { throw "$($script:failures) case(s) failed." }

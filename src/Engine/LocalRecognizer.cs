@@ -14,8 +14,6 @@ namespace KoeType
     /// </summary>
     internal sealed unsafe class LocalRecognizer : IDisposable
     {
-        private const int MaxThreads = 8;
-
         private readonly object _runGate = new object();
         private readonly object _disposeGate = new object();
         private IntPtr _model;
@@ -363,11 +361,12 @@ namespace KoeType
 
         internal static int ChooseThreadCount()
         {
-            // 物理コア数を上限に、UI・録音用に論理 1 個分を残す。デコードはメモリ帯域律速のため多すぎても速くならない。
+            // 大型の Windows CPU では認識に最大 16 コアを使い、論理 CPU の半分は他の処理に残す。
             int logical = Environment.ProcessorCount;
             int physical = OperatingSystem.IsWindows() ? CountPhysicalCores() : logical;
             int count = Math.Min(physical > 0 ? physical : logical, logical - 1);
-            return Math.Clamp(count, 1, MaxThreads);
+            int limit = OperatingSystem.IsWindows() && physical > 8 ? Math.Clamp(logical / 2, 8, 16) : 8;
+            return Math.Clamp(count, 1, limit);
         }
 
         private static int CountPhysicalCores()

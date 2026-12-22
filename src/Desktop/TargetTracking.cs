@@ -80,6 +80,8 @@ namespace KoeType.Desktop
 
         public bool HasTextPattern { get; set; }
 
+        public bool HasKeyboardFocus { get; private set; }
+
         public static Task<FocusedElementInfo?> QueryAsync(TimeSpan timeout) => QueryAsync(timeout, null);
 
         /// <summary>
@@ -131,34 +133,44 @@ namespace KoeType.Desktop
             return null;
         }
 
-        private static FocusedElementInfo? Query(out AutomationElement? focused)
+        // Fetch a fresh snapshot for each guard, with one cross-process request per field.
+        private static readonly CacheRequest Properties = FieldProperties();
+
+        private static CacheRequest FieldProperties()
+        {
+            var fields = new CacheRequest { TreeFilter = Automation.RawViewCondition };
+            fields.Add(AutomationElement.ControlTypeProperty);
+            fields.Add(AutomationElement.IsPasswordProperty);
+            fields.Add(AutomationElement.IsEnabledProperty);
+            fields.Add(AutomationElement.HasKeyboardFocusProperty);
+            fields.Add(AutomationElement.IsTextPatternAvailableProperty);
+            fields.Add(AutomationElement.IsValuePatternAvailableProperty);
+            fields.Add(ValuePattern.IsReadOnlyProperty);
+            return fields;
+        }
+
+        internal static FocusedElementInfo? Query(out AutomationElement? focused)
         {
             focused = null;
             try
             {
-                AutomationElement? element = AutomationElement.FocusedElement;
-                if (element == null)
-                {
+                using (Properties.Activate()) focused = AutomationElement.FocusedElement;
+                if (focused == null) return null;
+
+                var field = focused.Cached;
+                bool? readOnly = focused.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) as bool?;
+                if (readOnly == null && (bool)focused.GetCachedPropertyValue(AutomationElement.IsValuePatternAvailableProperty))
                     return null;
-                }
-
-                focused = element;
-                AutomationElement.AutomationElementInformation current = element.Current;
-                FocusedElementInfo info = new FocusedElementInfo
+                return new FocusedElementInfo
                 {
-                    RuntimeId = element.GetRuntimeId(),
-                    ControlTypeId = current.ControlType?.Id ?? 0,
-                    IsPassword = current.IsPassword,
-                    IsEnabled = current.IsEnabled,
+                    RuntimeId = focused.GetRuntimeId(),
+                    ControlTypeId = field.ControlType?.Id ?? 0,
+                    IsPassword = field.IsPassword,
+                    IsEnabled = field.IsEnabled,
+                    HasKeyboardFocus = field.HasKeyboardFocus,
+                    ValueReadOnly = readOnly,
+                    HasTextPattern = (bool)focused.GetCachedPropertyValue(AutomationElement.IsTextPatternAvailableProperty)
                 };
-
-                if (element.TryGetCurrentPattern(ValuePattern.Pattern, out object valuePattern) && valuePattern is ValuePattern value)
-                {
-                    info.ValueReadOnly = value.Current.IsReadOnly;
-                }
-
-                info.HasTextPattern = element.TryGetCurrentPattern(TextPattern.Pattern, out _);
-                return info;
             }
             catch (Exception)
             {

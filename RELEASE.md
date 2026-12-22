@@ -1,12 +1,16 @@
-# KoeType 1.0.1 Beta 13（Windows x64）
+# KoeType 1.0.1 Beta 14（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.13/KoeType-1.0.1-beta.13-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.13/KoeType-1.0.1-beta.13-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/KoeType-1.0.1-beta.14-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/KoeType-1.0.1-beta.14-Windows-x64.zip.sha256)
 
-**[HamType Preview 17とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.13/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.13/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 17とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.14/HamType-KoeType-Windows-x64.zip.sha256)
+
+## 録音を止めてから文字が出るまでを短縮
+
+コア数の多いPCでは、音声認識に最大16スレッドを使います。ブラウザーなどへの入力時は、入力欄の状態をまとめて取得し、確認が済み次第、貼り付けに進みます。入力直前の再確認とクリップボードの復元は引き続き行います。
 
 ## 新版をWindowsの通知でお知らせ
 
-この版から、次の更新が出ると通知から配布ページを開けます。見逃したときは通知領域のKoeTypeを右クリックして **更新** を選んでください。セット版では、HamTypeとKoeTypeのどちらかが新しくなったときにセット版を案内します。
+次の更新が出ると通知から配布ページを開けます。見逃したときは通知領域のKoeTypeを右クリックして **更新** を選んでください。セット版では、HamTypeとKoeTypeのどちらかが新しくなったときにセット版を案内します。
 
 利用中は1日1回、GitHubで公開版を確認します。**更新 → 更新を自動で確認** でオフにできます。音声・入力文・辞書は送りません。自動インストールやアプリの自動終了はありません。
 
@@ -26,4 +30,4 @@
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.13/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.13/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.14/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.14/THIRD_PARTY.md)

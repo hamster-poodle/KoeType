@@ -160,7 +160,7 @@ namespace KoeType.Desktop
                         else
                         {
                             var check = Task.Run(preflight);
-                            while (!check.IsCompleted) Pump(3);
+                            Pump(Timeout.Infinite, check);
                             stop = check.GetAwaiter().GetResult();
                         }
                         if (stop == null && Native.GetClipboardOwner() != owner.Handle)
@@ -232,7 +232,7 @@ namespace KoeType.Desktop
                         return false;
                     }
 
-                    Pump(20);
+                    Pump(20, untilRendered: true);
                 }
 
                 if (rendered && !replacedByOther)
@@ -245,7 +245,8 @@ namespace KoeType.Desktop
                     {
                         if (readBack == null) { Pump(grace); break; }
                         var check = Task.Run(readBack);
-                        while (!check.IsCompleted && !replacedByOther && Environment.TickCount64 < deadline) Pump(4);
+                        Pump((int)Math.Max(0, deadline - Environment.TickCount64), check);
+                        if (replacedByOther) break;
                         if (!check.IsCompleted) break;
                         if (check.Result) return true;
                         Pump(20);
@@ -355,9 +356,13 @@ namespace KoeType.Desktop
                 }
             }
 
-            private static void Pump(int milliseconds)
+            // Wake on the worker's completion as well as window messages. A reader
+            // can synchronously request the text while the worker is querying UIA.
+            private void Pump(int milliseconds, Task? worker = null, bool untilRendered = false)
             {
-                long end = Environment.TickCount64 + milliseconds;
+                long end = milliseconds == Timeout.Infinite ? long.MaxValue : Environment.TickCount64 + milliseconds;
+                var signal = (worker as IAsyncResult)?.AsyncWaitHandle;
+                IntPtr[]? handles = signal == null ? null : [signal.SafeWaitHandle.DangerousGetHandle()];
                 while (true)
                 {
                     while (Native.PeekMessage(out Native.MSG msg, IntPtr.Zero, 0, 0, Native.PM_REMOVE))
@@ -367,12 +372,11 @@ namespace KoeType.Desktop
                     }
 
                     long left = end - Environment.TickCount64;
-                    if (left <= 0)
-                    {
-                        return;
-                    }
-
-                    Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, (uint)left, Native.QS_ALLINPUT, Native.MWMO_INPUTAVAILABLE);
+                    if (left <= 0 || worker?.IsCompleted == true || (untilRendered && (rendered || replacedByOther))) return;
+                    if (worker != null && milliseconds != Timeout.Infinite && replacedByOther) return;
+                    Native.MsgWaitForMultipleObjectsEx(handles == null ? 0u : 1u, handles, (uint)Math.Min(left, uint.MaxValue),
+                        Native.QS_ALLINPUT, Native.MWMO_INPUTAVAILABLE);
+                    GC.KeepAlive(signal);
                 }
             }
         }
@@ -772,7 +776,7 @@ namespace KoeType.Desktop
             public static extern IntPtr DispatchMessage(ref MSG msg);
 
             [DllImport("user32.dll")]
-            public static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr handles, uint milliseconds, uint wakeMask, uint flags);
+            public static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr[]? handles, uint milliseconds, uint wakeMask, uint flags);
 
             [DllImport("kernel32.dll", SetLastError = true)]
             private static extern IntPtr GlobalAlloc(uint flags, UIntPtr bytes);

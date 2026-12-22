@@ -235,20 +235,9 @@ internal sealed class DictationRange
         FocusedElementInfo? current = null;
         if (!native)
         {
-            element = AutomationElement.FocusedElement;
-            if (element == null || !element.Current.HasKeyboardFocus || original == null) return false;
-            var info = element.Current;
-            if (info.IsPassword || !info.IsEnabled) return false;
-            current = new FocusedElementInfo
-            {
-                RuntimeId = element.GetRuntimeId(),
-                ControlTypeId = info.ControlType.Id,
-                IsPassword = info.IsPassword,
-                IsEnabled = info.IsEnabled,
-                ValueReadOnly = element.TryGetCurrentPattern(ValuePattern.Pattern, out var value)
-                    ? ((ValuePattern)value).Current.IsReadOnly : null
-            };
-            if (!original.SameElementAs(current) || current.ValueReadOnly == true) return false;
+            current = FocusedElementInfo.Query(out element);
+            if (current is not { HasKeyboardFocus: true, IsPassword: false, IsEnabled: true } ||
+                original == null || !original.SameElementAs(current) || current.ValueReadOnly == true) return false;
         }
         if (TargetGuard.Check(target, original, now, current) != null) return false;
         if (!native) return true;

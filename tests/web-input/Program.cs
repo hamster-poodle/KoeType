@@ -77,6 +77,7 @@ internal static class WebInputTests
                         await Task.Delay(25);
                 }
                 var page = new Page(process, (IntPtr)hwnd);
+                await CheckFieldProperties(page);
                 foreach (string field in new[] { "rich", "plain" })
                 foreach (string test in new[] { "review", "continue", "switch", "switch-before-input", "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
                 {
@@ -116,6 +117,31 @@ internal static class WebInputTests
                 { await Task.Delay(100); }
             }
         }
+    }
+
+    static async Task CheckFieldProperties(Page page)
+    {
+        async Task<FocusedElementInfo> Focus(string command, string id, bool readOnly = false)
+        {
+            page.Guard(await page.Read(command), id);
+            var watch = Stopwatch.StartNew();
+            do
+            {
+                var info = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(700));
+                if (info is { HasKeyboardFocus: true, IsEnabled: true, RuntimeId.Length: > 0 } &&
+                    (id == "secret" ? info.IsPassword : !info.IsPassword && info.ValueReadOnly == readOnly))
+                    return info;
+                await Task.Delay(25);
+            } while (watch.Elapsed < Timeout);
+            throw new Exception($"UI Automation did not report {command}");
+        }
+        var first = await Focus("plain", "plain");
+        var locked = await Focus("readonly", "plain", true);
+        var restored = await Focus("writable", "plain");
+        var password = await Focus("password", "secret");
+        if (!first.SameElementAs(locked) || !first.SameElementAs(restored) || first.SameElementAs(password))
+            throw new Exception("Unexpected field identity");
+        Console.WriteLine("PASS fresh focus, read-only and password properties");
     }
 
     private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected, int Appearances, bool Duplicate);

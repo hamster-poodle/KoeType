@@ -16,6 +16,7 @@ internal static class WebTarget
         <style>textarea,div{display:block;width:90%;height:64px;margin:18px;border:1px solid #555;font:22px sans-serif}</style>
         <textarea id="plain" aria-label="textarea" spellcheck="false"></textarea>
         <div id="rich" contenteditable="true" role="textbox" aria-label="contenteditable" spellcheck="false"></div>
+        <input id="secret" type="password" autocomplete="off">
         <script>
         const fields = [document.querySelector('textarea'), document.querySelector('div')];
         let field, other, enters, arrows, appearances, duplicate, refuse;
@@ -99,6 +100,9 @@ internal static class WebTarget
                     {
                         "plain" => "reset(0); state()",
                         "rich" => "reset(1); state()",
+                        "readonly" => "fields[0].readOnly=true; state()",
+                        "writable" => "fields[0].readOnly=false; state()",
+                        "password" => "document.getElementById('secret').focus(); state()",
                         "empty" => "prepare(false); state()",
                         "selected" => "prepare(true); state()",
                         "end" => "focusAt(field, 2); state()",

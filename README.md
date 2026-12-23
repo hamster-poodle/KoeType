@@ -10,6 +10,7 @@
 <p align="center">
   <strong>カーソルの位置に、声で入力。</strong><br>
   オフラインで14言語を自動判別。Windows版は日本語の同音語も文脈で選びます。
+  <br><a href="https://hamsterpoodle.win/koetype">紹介記事はこちら</a>
 </p>
 
 <p align="center">

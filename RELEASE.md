@@ -1,12 +1,14 @@
-# KoeType 1.0.1 Beta 15（Windows x64）
+# KoeType 1.0.1 Beta 16（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/KoeType-1.0.1-beta.15-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/KoeType-1.0.1-beta.15-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/KoeType-1.0.1-beta.16-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/KoeType-1.0.1-beta.16-Windows-x64.zip.sha256)
 
-**[HamType Preview 21とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.15/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 21とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/HamType-KoeType-Windows-x64.zip.sha256)
 
-## 入力欄の確認が遅れたときなどの未入力を軽減
+## OpenCodeでの入力とクリップボード判定を修正
 
-Windowsの入力欄の確認が一時的に遅くなったり、識別情報が一時的に欠けたりする条件へ対応しました。録音を始めた入力欄を確認できた場合のみ一度だけ入力し、実際に別の入力欄へ移った場合は自動入力を中止します。入力欄を確認できずに未入力となった場合も、画面右下に「最後の結果をコピー」を表示します。すべての未入力が解消するわけではありません。
+OpenCodeデスクトップの文章入力欄を識別できたときは、クリップボードを使わずに音声入力と再変換の文章をまとめて渡します（入力側では複数の文字入力として受け取ることがあります）。あわせて、メモ帳からコピーした通常のテキストに付く空の管理情報を、復元できないと誤判定していた問題も修正しました。
+
+ブラウザなどでは安全のため、引き続き一時的にクリップボードを使って一括で貼り付けます。元のクリップボードを復元できないときや入力先を確認できないときは貼り付けず、自動で再送もしません。結果はKoeTypeに残ります。実機ではクリップボードをロックした状態で、日本語の録音サンプルがOpenCodeに1回入力されることを確認しています。通常時の再変換とクリップボード内容が変わらないことも確認済みで、実マイクからは未確認です。
 
 ## 新版をWindowsの通知でお知らせ
 
@@ -30,4 +32,4 @@ Windowsの入力欄の確認が一時的に遅くなったり、識別情報が�
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.15/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.15/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.16/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.16/THIRD_PARTY.md)

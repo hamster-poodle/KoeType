@@ -42,11 +42,12 @@ namespace KoeType.Desktop
 
     internal sealed record Replacement(DictationRange Range, string Expected, Func<bool> IsCurrent);
 
-    /// <summary>One guarded edit or paste. A correction must still own the entire dictated range.</summary>
+    /// <summary>One guarded dispatch. A correction must still own the entire dictated range.</summary>
     internal static class TextInsertion
     {
-        internal const int PasteMarker = 0x4B6F6554;
+        internal const int InputMarker = 0x4B6F6554;
         private const ushort VK_V = 0x56;
+        private const uint KEYEVENTF_UNICODE = 0x0004;
         private const uint MAPVK_VK_TO_VSC = 0;
         private static readonly int InputSize = Marshal.SizeOf<INPUT>();
         private static int busy;
@@ -246,25 +247,61 @@ namespace KoeType.Desktop
                 GetWindowThreadProcessId(field, out fieldPid);
             }
 
+            bool openCode = fieldPid != 0 && fieldPid == start.ProcessId && startFocus.OpenCodePromptProcess == fieldPid &&
+                GetWindowClassName(field) == "RuneWindow";
+
+            // Several editors can share an HWND. Recheck the actual editor after preparing the input.
+            string? Preflight()
+            {
+                string? stop = Check();
+                if (stop != null) return stop;
+                var nowFocus = RecheckAsync(startFocus, cancellation).GetAwaiter().GetResult();
+                refusal = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
+                if (refusal != null) return refusal.Reason;
+                if (nowFocus?.RuntimeId is not { Length: > 0 } || openCode && nowFocus.OpenCodePromptProcess != fieldPid)
+                    return (refusal = InsertOutcome.Blocked(TargetGuard.UnverifiedField)).Reason;
+                if (!Select()) return changed;
+                return Check();
+            }
+
+            if (openCode)
+            {
+                return await Task.Run(async () =>
+                {
+                    var inputs = UnicodeInput(text);
+                    if (inputs == null) return InsertOutcome.Failed("入力の準備中にエラーが起きたため、入力していません。");
+                    string? stop = Preflight() ?? CheckSelection();
+                    if (stop != null)
+                    {
+                        Restore();
+                        return refusal ?? InsertOutcome.Failed(stop);
+                    }
+                    uint sent = SendInput((uint)inputs.Length, inputs, InputSize);
+                    if (sent == 0)
+                    {
+                        Restore();
+                        return InsertOutcome.Blocked("入力先がキー操作を受け付けませんでした。");
+                    }
+                    if ((sent & 1) != 0) SendInput(1, [inputs[sent]], InputSize);
+                    NotifyDispatched(onInputDispatched);
+                    // The queue count isn't proof of delivery. Observe the entire range; never replay.
+                    long deadline = Environment.TickCount64 + 3000;
+                    while (range != null && sent == inputs.Length && Check() == null)
+                    {
+                        if (await range.MatchesAsync(text)) return InsertOutcome.Success(text.Length);
+                        if (Environment.TickCount64 >= deadline) break;
+                        await Task.Delay(20);
+                    }
+                    return InsertOutcome.Unconfirmed("入力されたか確認できませんでした。入力欄を確認してください。", text.Length);
+                });
+            }
+
             uint[] readers = fieldPid != 0 && fieldPid != start.ProcessId ? new[] { start.ProcessId, fieldPid } : new[] { start.ProcessId };
             PasteOutcome paste = await ClipboardPaste.RunAsync(
                 text,
                 start.Foreground,
                 readers,
-                () =>
-                {
-                    // Multiple browser fields share one HWND. Recheck the focused UIA element after
-                    // clipboard preparation, as close as possible to the single paste gesture.
-                    string? stop = Check();
-                    if (stop != null) return stop;
-                    var nowFocus = RecheckAsync(startFocus, cancellation).GetAwaiter().GetResult();
-                    refusal = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
-                    if (refusal != null) return refusal.Reason;
-                    if (nowFocus?.RuntimeId is not { Length: > 0 })
-                        return (refusal = InsertOutcome.Blocked(TargetGuard.UnverifiedField)).Reason;
-                    if (!Select()) return changed;
-                    return Check();
-                },
+                Preflight,
                 () =>
                 {
                     bool sent = CheckSelection() == null && SendPasteKey();
@@ -286,6 +323,23 @@ namespace KoeType.Desktop
                     if (refusal?.OfferCopy == true && note != null) return InsertOutcome.Blocked(note);
                     return InsertOutcome.Failed(note ?? "入力していません。");
             }
+        }
+
+        // One ordered SendInput batch. Never translate text into layout-dependent virtual keys.
+        internal static INPUT[]? UnicodeInput(string text)
+        {
+            var inputs = new INPUT[checked(text.Length * 2)];
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (char.IsControl(c) || c is '\u2028' or '\u2029') return null;
+                var down = Key(0, c, false);
+                down.U.ki.dwFlags = KEYEVENTF_UNICODE;
+                inputs[2 * i] = down;
+                down.U.ki.dwFlags |= KEYEVENTF_KEYUP;
+                inputs[2 * i + 1] = down;
+            }
+            return inputs;
         }
 
         /// <summary>Thread-agnostic Win32 re-check right before anything reaches the target.</summary>
@@ -375,7 +429,7 @@ namespace KoeType.Desktop
                     {
                         wVk = (ushort)vk,
                         wScan = scan,
-                        dwExtraInfo = PasteMarker,
+                        dwExtraInfo = InputMarker,
                         dwFlags = up ? KEYEVENTF_KEYUP : 0,
                     },
                 },

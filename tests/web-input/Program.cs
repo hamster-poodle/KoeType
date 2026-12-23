@@ -80,6 +80,19 @@ internal static class WebInputTests
                 await Check(page, "rich", "cold", Path.Combine(folder, "cold.json"));
                 Console.WriteLine("PASS first dictation before WebView2 accessibility initialization");
                 await CheckFieldProperties(page);
+                CheckUnicodeInput();
+                foreach (string field in new[] { "rich", "plain" })
+                {
+                    if (!OpenClipboard(IntPtr.Zero)) throw new Exception("Could not hold the clipboard for the test");
+                    try
+                    {
+                        uint before = GetClipboardSequenceNumber();
+                        await Check(page, field, "locked", Path.Combine(folder, $"{field}-locked.json"));
+                        if (before != GetClipboardSequenceNumber()) throw new Exception("Clipboard changed");
+                    }
+                    finally { CloseClipboard(); }
+                    Console.WriteLine($"PASS {field} / no typing into auto-advancing web fields while clipboard is locked");
+                }
                 foreach (string field in new[] { "rich", "plain" })
                 foreach (string test in new[] { "quick-switch", "busy-switch", "busy-switch-back", "busy-start", "busy-stop",
                     "unavailable", "switch-back", "refuse-first", "review", "continue",
@@ -123,6 +136,27 @@ internal static class WebInputTests
         }
     }
 
+    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
+    [DllImport("user32.dll")] static extern bool CloseClipboard();
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+
+    static void CheckUnicodeInput()
+    {
+        const string message = "もう残件はなさそうですか？ 🎤 한국어 ABC";
+        var inputs = TextInsertion.UnicodeInput(message);
+        if (inputs?.Length != message.Length * 2) throw new Exception("Incomplete text batch");
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            var key = inputs[i].U.ki;
+            if (inputs[i].type != NativeMethods.INPUT_KEYBOARD || key.wVk != 0 || key.wScan != message[i / 2] ||
+                key.dwFlags != (i % 2 == 0 ? 4u : 4u | NativeMethods.KEYEVENTF_KEYUP) || key.dwExtraInfo != TextInsertion.InputMarker)
+                throw new Exception($"Incorrect Unicode input at {i}");
+        }
+        foreach (char c in "\r\n\t\0\u001b\u2028\u2029")
+            if (TextInsertion.UnicodeInput("a" + c + "b") != null) throw new Exception("Control key in text batch");
+        Console.WriteLine("PASS OpenCode Unicode order, surrogate pairs, key releases and control characters");
+    }
+
     static async Task CheckFieldProperties(Page page)
     {
         async Task<FocusedElementInfo> Focus(string command, string id, bool readOnly = false)
@@ -148,7 +182,7 @@ internal static class WebInputTests
         Console.WriteLine("PASS fresh focus, read-only and password properties");
     }
 
-    private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected, int Appearances, bool Duplicate, int Pastes);
+    private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected, int Appearances, bool Duplicate, int Pastes, int Changes, int Keys);
 
     private sealed class Page(Process child, IntPtr window)
     {
@@ -251,7 +285,7 @@ internal static class WebInputTests
             await Task.Delay(25);
         }
         bool switching = test is "quick-switch" or "busy-switch" or "busy-switch-back";
-        string initial = switching ? test : test switch { "busy-start" => "busy", "refuse-first" => "refuse", _ => "read" };
+        string initial = switching ? test : test switch { "busy-start" => "busy", "refuse-first" => "refuse", "locked" => "auto", _ => "read" };
         page.Guard(await page.Read(initial), field, sending: true);
         controller.HandleHotkey();
         if (controller.Phase != DictationPhase.Recording) throw new InvalidOperationException(controller.LastNotice);
@@ -261,14 +295,14 @@ internal static class WebInputTests
             page.Guard(await page.Read("busy"), field, sending: true);
         }
         else if (!switching) page.Guard(await page.Read(), field);
-        if (switching || test is "switch-before-input" or "switch-back" or "unavailable" or "refuse-first")
+        if (switching || test is "switch-before-input" or "switch-back" or "unavailable" or "refuse-first" or "locked")
         {
             var offers = new List<DictationResult>();
             controller.InputBlocked += offers.Add;
             var other = field == "plain" ? "rich" : "plain";
             var expected = test is "switch-before-input" or "busy-switch" or "quick-switch" ? other : field;
             await Task.Delay(850);
-            if (switching || test == "refuse-first")
+            if (switching || test is "refuse-first" or "locked")
                 page.Guard(await page.Read(), expected);
             else if (test == "unavailable")
                 page.Guard(await page.Read("unavailable"), field);
@@ -287,6 +321,14 @@ internal static class WebInputTests
             await idle.Task.WaitAsync(Timeout);
             var state = await page.Read();
             page.Guard(state, expected);
+            if (test == "locked")
+            {
+                if (state.Value != "前後" || state.Other != "前後" || state.Keys != 0 || state.Pastes != 0 ||
+                    state.Changes != 0 || history.Latest is not { Status: ResultStatus.NotInserted, Text: Heard,
+                        Note: "クリップボードを他のアプリが使用中のため、入力していません。" })
+                    throw new Exception($"Unexpected input with locked clipboard: {state}, {history.Latest?.Status}");
+                return;
+            }
             if (test == "refuse-first")
             {
                 if (state.Value != "前後" || state.Other != "前後" || state.Appearances != 0 || state.Pastes != 1 ||

@@ -144,7 +144,7 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     {
         if (code == Input.HC_ACTION && Active &&
             message.ToInt32() is Input.WM_KEYDOWN or Input.WM_SYSKEYDOWN &&
-            Marshal.ReadIntPtr(data, 16) != TextInsertion.PasteMarker)
+            Marshal.ReadIntPtr(data, 16) != TextInsertion.InputMarker)
         {
             var key = (Keys)Marshal.ReadInt32(data);
             if (!HotkeyGesture.IsModifierKey(key))

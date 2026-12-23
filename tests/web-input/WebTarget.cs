@@ -19,7 +19,7 @@ internal static class WebTarget
         <input id="secret" type="password" autocomplete="off">
         <script>
         const fields = [document.querySelector('textarea'), document.querySelector('div')];
-        let field, other, enters, arrows, appearances, duplicate, refuse, pastes;
+        let field, other, enters, arrows, appearances, duplicate, refuse, pastes, changes, keys;
         document.addEventListener("paste", e => {
            pastes++;
            if (refuse && e.target === field) e.preventDefault();
@@ -43,7 +43,8 @@ internal static class WebTarget
         function reset(index) {
           field = fields[index]; other = fields[1-index];
           fields[0].value = fields[1].textContent = '前後';
-          enters = arrows = appearances = pastes = 0; duplicate = refuse = false;
+          enters = arrows = appearances = pastes = changes = keys = 0; duplicate = refuse = false;
+          window.moveOnInput = false;
           focusAt(field, 1);
         }
         function change() {
@@ -53,11 +54,14 @@ internal static class WebTarget
           focusAt(field, value.length - 1);
         }
         document.addEventListener('keydown', e => {
+          keys++;
           if (e.key === 'Enter') enters++;
           if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') arrows++;
         }, true);
         document.addEventListener('input', e => {
           if (e.target !== field) return;
+          changes++;
+          if (window.moveOnInput) { window.moveOnInput = false; focusAt(other, 1); }
           const value = text(field);
           if (value.includes('橋と橋。') && !value.includes('続')) appearances++;
           if (value.split('橋と橋。').length > 2) duplicate = true;
@@ -66,7 +70,7 @@ internal static class WebTarget
           return {Active: document.hasFocus() ? document.activeElement.id : '',
                   Value: text(field), Other: text(other), Enters: enters, Arrows: arrows,
                   Selected: field === fields[0] ? field.selectionEnd - field.selectionStart : getSelection().toString().length,
-                  Appearances: appearances, Duplicate: duplicate, Pastes: pastes};
+                  Appearances: appearances, Duplicate: duplicate, Pastes: pastes, Changes: changes, Keys: keys};
         }
         </script></html>
         """;
@@ -109,6 +113,7 @@ internal static class WebTarget
                         "end" => "focusAt(field, 2); state()",
                         "changed" => "change(); state()",
                         "moved" => "focusAt(field, 1); state()",
+                        "auto" => "window.moveOnInput=true; state()",
                         "refuse" => "refuse = true; state()",
                         "switch" => "focusAt(other, 1); state()",
                         "quick-switch" => "setTimeout(() => focusAt(other, 1), 150); state()",

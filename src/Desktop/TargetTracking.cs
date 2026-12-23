@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Automation;
@@ -82,6 +83,8 @@ namespace KoeType.Desktop
 
         public bool HasKeyboardFocus { get; private set; }
 
+        public uint OpenCodePromptProcess { get; private set; }
+
         public static async Task<FocusedElementInfo?> QueryAsync(TimeSpan timeout, Action<AutomationElement?, FocusedElementInfo?>? afterQuery = null)
         {
             var query = BeginQuery(afterQuery);
@@ -142,6 +145,7 @@ namespace KoeType.Desktop
         {
             var fields = new CacheRequest { TreeFilter = Automation.RawViewCondition };
             fields.Add(AutomationElement.ControlTypeProperty);
+            fields.Add(AutomationElement.AutomationIdProperty);
             fields.Add(AutomationElement.IsPasswordProperty);
             fields.Add(AutomationElement.IsEnabledProperty);
             fields.Add(AutomationElement.HasKeyboardFocusProperty);
@@ -172,6 +176,9 @@ namespace KoeType.Desktop
                 {
                     RuntimeId = focused.GetRuntimeId(),
                     ControlTypeId = field.ControlType?.Id ?? 0,
+                    OpenCodePromptProcess = field.AutomationId == "prompt" && field.ControlType == ControlType.Edit &&
+                        field.HasKeyboardFocus && field.IsEnabled && !field.IsPassword && readOnly == false
+                        ? OpenCodeProcess(focused) : 0,
                     IsPassword = field.IsPassword,
                     IsEnabled = field.IsEnabled,
                     HasKeyboardFocus = field.HasKeyboardFocus,
@@ -184,6 +191,13 @@ namespace KoeType.Desktop
                 // ElementNotAvailable, COM errors, providers that refuse: treat as unknown.
                 return null;
             }
+        }
+
+        private static uint OpenCodeProcess(AutomationElement field)
+        {
+            // A web page can also name a field "prompt" and move focus after its first character.
+            using var process = Process.GetProcessById(field.Current.ProcessId);
+            return process.ProcessName.Equals("opencode-desktop", StringComparison.OrdinalIgnoreCase) ? (uint)process.Id : 0;
         }
 
         public bool SameElementAs(FocusedElementInfo other)

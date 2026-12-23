@@ -456,6 +456,8 @@ namespace KoeType.Desktop
 
                 long total = 0;
                 List<uint> missing = new List<uint>();
+                bool ole = false;
+                uint emptyEnterpriseId = 0;
                 foreach (uint f in formats)
                 {
                     snapshot.present.Add(f);
@@ -485,6 +487,7 @@ namespace KoeType.Desktop
                         if (string.Equals(name, "DataObject", StringComparison.Ordinal))
                         {
                             // Points at the previous owner's live OLE object, which is released on empty.
+                            ole = true;
                             continue;
                         }
                     }
@@ -492,6 +495,9 @@ namespace KoeType.Desktop
                     IntPtr handle = Native.GetClipboardData(f);
                     if (handle == IntPtr.Zero)
                     {
+                        if (Marshal.GetLastPInvokeError() == 0 && f >= 0xC000 &&
+                            Native.GetFormatName(f) == "EnterpriseDataProtectionId")
+                            emptyEnterpriseId = f;
                         missing.Add(f);
                         continue;
                     }
@@ -518,6 +524,9 @@ namespace KoeType.Desktop
 
                 foreach (uint f in missing)
                 {
+                    // Notepad advertises a delayed enterprise ID even for ordinary OLE text on an unmanaged PC.
+                    if (f == emptyEnterpriseId && ole && snapshot.Has(Native.CF_UNICODETEXT) &&
+                        !Windows.Security.EnterpriseData.ProtectionPolicyManager.IsProtectionEnabled) continue;
                     if (!snapshot.CoveredBySynthesis(f))
                     {
                         reason = Unsupported;

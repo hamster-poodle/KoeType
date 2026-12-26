@@ -2,7 +2,7 @@
 
 **[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/KoeType-1.0.1-beta.16-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/KoeType-1.0.1-beta.16-Windows-x64.zip.sha256)
 
-**[HamType Preview 21とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.16/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 22とのセット版](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.22/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.22/HamType-KoeType-Windows-x64.zip.sha256)
 
 ## OpenCodeでの入力とクリップボード判定を修正
 

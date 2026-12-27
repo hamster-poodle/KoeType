@@ -161,6 +161,23 @@ internal static class DirectInputTests
 
     private static void Rules(string folder)
     {
+        foreach (var (spoken, expected) in new[]
+        {
+            ("かっこ 4.5", "（4.5）"), ("カッコ、４．５０。", "（4.50）"),
+            ("まるかっこ 12", "（12）"), ("丸括弧4.5。", "（4.5）"),
+            ("評価は括弧4.5です。", "評価は（4.5）です。"),
+            ("かっこ4.5かっこ閉じ。", "（4.5）"), ("括弧四点五。", "（4.5）"),
+            ("かっこゼロ点五。", "（0.5）"), ("括弧十二。", "（12）"),
+            ("括弧百二十三", "（123）"), ("かっこよんてんご。", "（4.5）"),
+            ("かっこ4点5について", "（4.5）について"), ("括弧一覧", "括弧一覧"),
+            ("かっこいい4.5", "かっこいい4.5"), ("過去4.5年", "過去4.5年"),
+            ("かっこを付けて", "かっこを付けて"), ("4.5。", "4.5。"),
+            ("評価は4.5です。", "評価は4.5です。"), ("（4.5）", "（4.5）"),
+            ("かぎかっこ4.5", "かぎかっこ4.5"), ("かっこ1,234", "かっこ1,234"),
+            ("かっこ4.5.1", "かっこ4.5.1"), ("かっこ4点です。", "（4）点です。")
+        })
+            Expect(SpokenParentheses.Format(spoken) == expected, $"spoken parentheses: {spoken} → {expected}");
+
         foreach (int dpi in new[] { 96, 120, 144, 192 })
         {
             int Px(int n) => (int)Math.Round(n * dpi / 96d);
@@ -585,18 +602,25 @@ internal static class DirectInputTests
         }
 
         string? pcm = Environment.GetEnvironmentVariable("KOETYPE_DEPTH_PCM");
-        using var recognizer = pcm == null ? null : new MultilingualRecognizer(
+        string? numeric = Environment.GetEnvironmentVariable("KOETYPE_PARENTHESES_PCM");
+        using var recognizer = pcm == null && numeric == null ? null : new MultilingualRecognizer(
             Path.GetFullPath(Path.Combine(models, "..", "native")), Path.GetFullPath(models));
-        if (recognizer != null)
+        if (pcm != null)
         {
-            service.Samples = File.ReadAllBytes(pcm!);
-            service.Decode = (samples, token) => recognizer.Transcribe(samples, new RecordingLanguage(), token);
+            service.Samples = File.ReadAllBytes(pcm);
+            service.Decode = (samples, token) => recognizer!.Transcribe(samples, new RecordingLanguage(), token);
         }
         await Record(null, "深度モデルと地震の震度です。");
         await Task.Delay(500);
         Expect(VisibleStrip() == null && Read(output) == Field() && controller.CanReconvert,
             "the inserted result stays in place without opening a candidate window");
         const string clear = "日本の実質賃金について教えてください。";
+        if (numeric != null)
+        {
+            service.Samples = File.ReadAllBytes(numeric);
+            service.Decode = (samples, token) => recognizer!.Transcribe(samples, new RecordingLanguage(), token);
+            await Record(null, "（4.5）", editable: false);
+        }
         await Record(clear, clear, hold: true);
         await Ordinary(Keys.D1, "1");
         await Record("紙と雨。", "紙と雨。");

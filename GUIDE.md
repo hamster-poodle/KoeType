@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.16-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.17-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 ### 更新通知
 
@@ -65,6 +65,8 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 録音中は赤いランプがゆっくり明滅し、白いマイクが台座の上で左右に揺れます。静かなときは小さく、声が入ると揺れが大きくなり、横の音波も明るくなります。録音を確定してから入力まで約 0.3 秒以上かかるときだけ、同じ位置にリングが回ります。Windows のアニメーションをオフにすると、録音中は静止したマイクとランプ、入力待ちは 3 点で表示します。
 
 印は入力欄のすぐ上、余白がなければ下に出ます。長い文書ではカーソル行のそば、位置を取得できないときは画面下中央に出ます。印がクリックを遮ることはありません。
+
+**数字を括弧で囲む（Windows）：**「かっこ よんてんご」や「まるかっこ よんてんご」と話すと `（4.5）`、「評価は かっこ よんてんご です」のような文中では数字だけに括弧が付きます。通常の「よんてんご」には括弧を足しません。自動判別・日本語指定の両方で4種類の合成音声で確認済みです（実マイクは未検証）。別の数字などでは誤認識で括弧が付かないことがあるため、そのときは「まるかっこ」と言い直してみてください。
 
 ## キーと表示言語を変える
 
@@ -162,6 +164,8 @@ Place the cursor in a text field. Press the recording shortcut, speak, then pres
 **Speech language** defaults to **Auto-detect**. Choose a language to use it for the entire recording. The display language is independent of the speech language.
 
 On Windows, **Auto-detect** and **Japanese** use the same local model and Japanese dictionary as HamType to resolve common homophones before insertion. No registration is needed. The apps share **Words to review** for names, dialect and technical terms.
+
+On Windows, saying `かっこ よんてんご` or `まるかっこ よんてんご` can insert `（4.5）` (and in `評価は かっこ よんてんご です`, only the number is bracketed), while plain `よんてんご` stays without brackets. Verified with four synthesized voices in both Auto-detect and Japanese modes; live microphone input is untested. Misrecognition with other numbers may omit the brackets, in which case rephrasing with `まるかっこ` can help.
 
 On Windows, press **←** to start with the last word or **→** to start with the first. These keys only move between words. Click a row in the vertical list, or use **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. If the list is closed, these candidate keys open it at the first word. With only one word they change its spelling immediately.
 

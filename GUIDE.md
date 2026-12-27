@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.17-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.18-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
 
 ### 更新通知
 
@@ -66,7 +66,25 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 
 印は入力欄のすぐ上、余白がなければ下に出ます。長い文書ではカーソル行のそば、位置を取得できないときは画面下中央に出ます。印がクリックを遮ることはありません。
 
-**数字を括弧で囲む（Windows）：**「かっこ よんてんご」や「まるかっこ よんてんご」と話すと `（4.5）`、「評価は かっこ よんてんご です」のような文中では数字だけに括弧が付きます。通常の「よんてんご」には括弧を足しません。自動判別・日本語指定の両方で4種類の合成音声で確認済みです（実マイクは未検証）。別の数字などでは誤認識で括弧が付かないことがあるため、そのときは「まるかっこ」と言い直してみてください。
+**数字・日付の括弧や区切り（Windows）：** 自動判別・日本語指定で使えます。単に「よんてんご」と話した場合は括弧を付けません。
+
+- **括弧を付ける**
+  - 「かっこ よんてんご」／「まるかっこ よんてんご」→ `（4.5）`
+  - 「かぎかっこ よんてんご」→ `「4.5」`
+  - 「にじゅうかぎかっこ よんてんご」→ `『4.5』`
+  - 「すみつきかっこ よんてんご」→ `【4.5】`
+  - 「評価は かっこ よんてんご です」のような文中では数字だけに括弧が付きます
+- **区切りを入れる**
+  - 「いち コンマ にさんよん」→ `1,234`
+  - 「にせんにじゅうろく スラッシュ じゅうに スラッシュ にじゅうなな」→ `2026/12/27`
+
+単独の数字・日付を発話した直後（再変換が使える欄で次の入力前）に **Space** を押しても切り替えられます。**Esc** で元に戻せ、**Enter** で確定できます。
+
+- `4.5` → `（4.5）` → `「4.5」` → `『4.5』` → `【4.5】`
+- `1234` → `1,234`
+- `2026年12月27日` → `2026/12/27`
+
+「かっこ よんてんご」は自動判別・日本語指定とも4種類の合成音声で確認済みです（実マイクは未検証）。別の数字などでは誤認識で括弧が付かないことがあるため、そのときは「まるかっこ」と言い直してみてください。
 
 ## キーと表示言語を変える
 
@@ -165,7 +183,18 @@ Place the cursor in a text field. Press the recording shortcut, speak, then pres
 
 On Windows, **Auto-detect** and **Japanese** use the same local model and Japanese dictionary as HamType to resolve common homophones before insertion. No registration is needed. The apps share **Words to review** for names, dialect and technical terms.
 
-On Windows, saying `かっこ よんてんご` or `まるかっこ よんてんご` can insert `（4.5）` (and in `評価は かっこ よんてんご です`, only the number is bracketed), while plain `よんてんご` stays without brackets. Verified with four synthesized voices in both Auto-detect and Japanese modes; live microphone input is untested. Misrecognition with other numbers may omit the brackets, in which case rephrasing with `まるかっこ` can help.
+On Windows (Auto-detect and Japanese modes), saying just `よんてんご` leaves it without brackets. Spoken markers add brackets or separators:
+
+- `かっこ よんてんご` / `まるかっこ よんてんご` → `（4.5）` (in `評価は かっこ よんてんご です`, only the number is bracketed)
+- `かぎかっこ よんてんご` → `「4.5」`
+- `にじゅうかぎかっこ よんてんご` → `『4.5』`
+- `すみつきかっこ よんてんご` → `【4.5】`
+- `いち コンマ にさんよん` → `1,234`
+- `にせんにじゅうろく スラッシュ じゅうに スラッシュ にじゅうなな` → `2026/12/27`
+
+For standalone numbers or dates in fields that support re-conversion, press **Space** right after dictation (before typing again) to cycle `4.5` → `（4.5）` → `「4.5」` → `『4.5』` → `【4.5】`, or convert `1234` → `1,234` and `2026年12月27日` → `2026/12/27`. Press **Esc** to restore or **Enter** to confirm.
+
+`かっこ よんてんご` was verified with four synthesized voices in both Auto-detect and Japanese modes; live microphone input is untested. Misrecognition with other numbers may omit brackets, in which case rephrasing with `まるかっこ` can help.
 
 On Windows, press **←** to start with the last word or **→** to start with the first. These keys only move between words. Click a row in the vertical list, or use **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. If the list is closed, these candidate keys open it at the first word. With only one word they change its spelling immediately.
 

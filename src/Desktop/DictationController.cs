@@ -545,7 +545,9 @@ namespace KoeType.Desktop
             ReviewWord[] slots;
             try
             {
-                slots = await candidates.ReviewAsync(plan, dictionary, japanese, token).WaitAsync(token);
+                slots = speechLanguage is null or "ja" && plan.Slots.Count == 0 && SpokenNumbers.Choices(text) is { } forms
+                    ? [new ReviewWord(0, text, forms, "")]
+                    : await candidates.ReviewAsync(plan, dictionary, japanese, token).WaitAsync(token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

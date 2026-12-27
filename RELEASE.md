@@ -1,14 +1,32 @@
-# KoeType 1.0.1 Beta 17（Windows x64）
+# KoeType 1.0.1 Beta 18（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.17/KoeType-1.0.1-beta.17-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.17/KoeType-1.0.1-beta.17-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.18/KoeType-1.0.1-beta.18-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.18/KoeType-1.0.1-beta.18-Windows-x64.zip.sha256)
 
 **[HamType Preview 24とのセット版](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.24/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.24/HamType-KoeType-Windows-x64.zip.sha256)
 
-## 「かっこ よんてんご」を（4.5）として入力
+## 数字・日付の括弧や区切りを声とSpaceで切り替え
 
-Windows版の音声入力で、「かっこ よんてんご」や「まるかっこ よんてんご」と話すと `（4.5）` と入力できます。「評価は かっこ よんてんご です」のような文中では数字だけに括弧が付き、通常の「よんてんご」には括弧を足しません。
+Windows版の自動判別・日本語指定で使えます。単に「よんてんご」と話した場合は括弧を付けません。
 
-自動判別・日本語指定の両方で、4種類の合成音声で確認済みです（実マイクは未検証）。別の数字などでは誤認識で括弧が付かないことがあるため、そのときは「まるかっこ」と言い直してみてください。
+**声でそのまま入力する**
+
+- 「かっこ よんてんご」／「まるかっこ よんてんご」→ `（4.5）`
+- 「かぎかっこ よんてんご」→ `「4.5」`
+- 「にじゅうかぎかっこ よんてんご」→ `『4.5』`
+- 「すみつきかっこ よんてんご」→ `【4.5】`
+- 「評価は かっこ よんてんご です」のような文中では数字だけに括弧が付きます
+- 「いち コンマ にさんよん」→ `1,234`
+- 「にせんにじゅうろく スラッシュ じゅうに スラッシュ にじゅうなな」→ `2026/12/27`
+
+**あとからSpaceで切り替える（単独の数字・日付）**
+
+再変換が使える欄で入力直後（次の入力前）に **Space** を押すと切り替えられ、**Esc** で元に戻し、**Enter** で確定できます。
+
+- `4.5` → `（4.5）` → `「4.5」` → `『4.5』` → `【4.5】`
+- `1234` → `1,234`
+- `2026年12月27日` → `2026/12/27`
+
+「かっこ よんてんご」は自動判別・日本語指定とも4種類の合成音声で確認済みです（実マイクは未検証）。別の数字などでは誤認識で括弧が付かないことがあるため、そのときは「まるかっこ」と言い直してみてください。
 
 ## 新版をWindowsの通知でお知らせ
 
@@ -32,4 +50,4 @@ Windows版の音声入力で、「かっこ よんてんご」や「まるかっ
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.17/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.17/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.18/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.18/THIRD_PARTY.md)

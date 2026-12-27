@@ -173,10 +173,31 @@ internal static class DirectInputTests
             ("かっこいい4.5", "かっこいい4.5"), ("過去4.5年", "過去4.5年"),
             ("かっこを付けて", "かっこを付けて"), ("4.5。", "4.5。"),
             ("評価は4.5です。", "評価は4.5です。"), ("（4.5）", "（4.5）"),
-            ("かぎかっこ4.5", "かぎかっこ4.5"), ("かっこ1,234", "かっこ1,234"),
+            ("かぎかっこ4.5", "「4.5」"), ("かっこ1,234", "（1,234）"),
+            ("二重かぎ括弧、４．５。", "『4.5』"), ("すみつきかっこ4.5です。", "【4.5】です。"),
+            ("鍵括弧1,234.50", "「1,234.50」"), ("まるかっこ2026/12/27", "（2026/12/27）"),
+            ("かっこ1,23", "かっこ1,23"), ("かっこ1,2,3", "かっこ1,2,3"),
+            ("1カンマ234。", "1,234"), ("1 コンマ 234 コンマ 567。", "1,234,567"),
+            ("1、緩和、234。", "1,234"), ("規制を緩和する", "規制を緩和する"),
+            ("段階1緩和234例", "段階1緩和234例"), ("区切りはカンマです。", "区切りはカンマです。"),
+            ("合計は1、カンマ、234円です。", "合計は1,234円です。"), ("合計は1234円です。", "合計は1234円です。"),
+            ("2026 スラッシュ12 スラッシュ27。", "2026/12/27"), ("締切は12すらっしゅ27です。", "締切は12/27です。"),
+            ("かっこ1カンマ234。", "（1,234）"), ("かっこ2026スラッシュ12スラッシュ27", "（2026/12/27）"),
+            ("４ ドット ５０。", "4.50"), ("1、2、3。", "1、2、3。"), ("2026年12月27日。", "2026年12月27日。"),
             ("かっこ4.5.1", "かっこ4.5.1"), ("かっこ4点です。", "（4）点です。")
         })
-            Expect(SpokenParentheses.Format(spoken) == expected, $"spoken parentheses: {spoken} → {expected}");
+            Expect(SpokenNumbers.Format(spoken) == expected, $"spoken numbers: {spoken} → {expected}");
+
+        Expect(SpokenNumbers.Choices("4.5") is ["4.5", "（4.5）", "「4.5」", "『4.5』", "【4.5】"] &&
+            SpokenNumbers.Choices("「4.5」") is ["「4.5」", "『4.5』", "【4.5】", "（4.5）", "4.5"],
+            "numeric candidates preserve the value and cycle both brackets together");
+        Expect(SpokenNumbers.Choices("1234567.80") is [_, "1,234,567.80", ..] &&
+            SpokenNumbers.Choices("1,234") is [_, "1234", ..] &&
+            SpokenNumbers.Choices("0012") is [_, "（0012）", ..] &&
+            SpokenNumbers.Choices("2026/01/02") is [_, "2026年01月02日"],
+            "numeric candidates preserve leading and trailing zeros");
+        foreach (string ordinary in new[] { "4.5です。", "1、2、3", "1,2,3", "4.5.1", "https://example.com/4.5", "（4.5」" })
+            Expect(SpokenNumbers.Choices(ordinary) == null, "leave regular speech alone: " + ordinary);
 
         foreach (int dpi in new[] { 96, 120, 144, 192 })
         {
@@ -381,6 +402,11 @@ internal static class DirectInputTests
         const string raw = "じゃあこの使用書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";
         const string expected = "じゃあこの仕様書を読んで使用した結果のあなたの箸の使い方を橋を渡ったところをね示して。";
         string output = Path.Combine(folder, "field.txt");
+        // Load the optional audio model before the test editor starts its focus and lifetime checks.
+        string? pcm = Environment.GetEnvironmentVariable("KOETYPE_DEPTH_PCM");
+        string? numeric = Environment.GetEnvironmentVariable("KOETYPE_PARENTHESES_PCM");
+        using var recognizer = pcm == null && numeric == null ? null : new MultilingualRecognizer(
+            Path.GetFullPath(Path.Combine(models, "..", "native")), Path.GetFullPath(models));
         if (!Available(Keys.Escape) || !Available(Keys.Space))
             throw new Exception("Another recording or shortcut is active; the test cannot own the review keys");
         using Process child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--target \"{output}\"") { UseShellExecute = false })!;
@@ -428,7 +454,7 @@ internal static class DirectInputTests
             // Exercise the real global shortcut without taking over the resident app's Copilot key.
             if (!keys.TrySetDictationHotkey(new(HotkeyModifiers.None, Keys.F24)))
                 throw new Exception("Could not register the test recording key");
-            await ReconvertAsync(controller, service, settings, history, start, output, text, models, folder);
+            await ReconvertAsync(controller, service, settings, history, start, output, text, models, folder, recognizer, pcm, numeric);
         }
         finally
         {
@@ -482,7 +508,8 @@ internal static class DirectInputTests
     }
 
     private static async Task ReconvertAsync(DictationController controller, Recording service, DesktopSettings settings,
-        ResultHistory history, TargetSnapshot start, string output, string committed, string models, string folder)
+        ResultHistory history, TargetSnapshot start, string output, string committed, string models, string folder,
+        MultilingualRecognizer? recognizer, string? pcm, string? numeric)
     {
         SpellingStrip? VisibleStrip() => Application.OpenForms.OfType<SpellingStrip>().SingleOrDefault(s => s.Visible);
         string initial = "", current = "", passedKeys = "";
@@ -601,10 +628,6 @@ internal static class DirectInputTests
                 key == Keys.Escape ? "Esc restores the initial insertion" : "Enter confirms without sending or duplicating text");
         }
 
-        string? pcm = Environment.GetEnvironmentVariable("KOETYPE_DEPTH_PCM");
-        string? numeric = Environment.GetEnvironmentVariable("KOETYPE_PARENTHESES_PCM");
-        using var recognizer = pcm == null && numeric == null ? null : new MultilingualRecognizer(
-            Path.GetFullPath(Path.Combine(models, "..", "native")), Path.GetFullPath(models));
         if (pcm != null)
         {
             service.Samples = File.ReadAllBytes(pcm);
@@ -619,8 +642,24 @@ internal static class DirectInputTests
         {
             service.Samples = File.ReadAllBytes(numeric);
             service.Decode = (samples, token) => recognizer!.Transcribe(samples, new RecordingLanguage(), token);
-            await Record(null, "（4.5）", editable: false);
+            await Record(null, "（4.5）");
         }
+        else await Record("（4.5）", "（4.5）");
+        await Press(Keys.Space, "「4.5」", "「4.5」");
+        await Press(Keys.Space, "『4.5』", "『4.5』");
+        await Press(Keys.Down, "【4.5】", "【4.5】");
+        await Finish(Keys.Escape);
+        await Record("4.5。", "4.5。");
+        await Press(Keys.Space, "（4.5）", "（4.5）");
+        await Finish(Keys.Enter);
+        await Record("1234", "1234");
+        await Press(Keys.Space, "1,234", "1,234");
+        await Finish(Keys.Enter);
+        await Record("2026年12月27日。", "2026年12月27日。");
+        await Press(Keys.Space, "2026/12/27", "2026/12/27");
+        await Finish(Keys.Enter);
+        Expect(history.Latest?.Text == "2026/12/27" && controller.Dictionary.Entries.Count == 0,
+            "number choices update history without teaching a word");
         await Record(clear, clear, hold: true);
         await Ordinary(Keys.D1, "1");
         await Record("紙と雨。", "紙と雨。");
@@ -916,7 +955,9 @@ internal static class DirectInputTests
         var now = TargetSnapshot.Capture();
         if (now.ProcessId != target.ProcessId || now.FocusWindow != target.FocusWindow ||
             now.Foreground != target.Foreground || now.InMenu || Control.ModifierKeys != Keys.None)
-            throw new Exception("Test field not ready for key input");
+            throw new Exception($"Test field not ready: same process={now.ProcessId == target.ProcessId}, " +
+                $"same field={now.FocusWindow == target.FocusWindow}, foreground={now.Foreground == target.Foreground}, " +
+                $"menu={now.InMenu}, modifiers={Control.ModifierKeys}");
         var down = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
         down.U.ki.wVk = (ushort)(key & Keys.KeyCode);
         var up = down;

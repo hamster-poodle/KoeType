@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.17/KoeType-1.0.1-beta.17-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a><br>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.18/KoeType-1.0.1-beta.18-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a><br>
   <a href="https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.24/HamType-KoeType-Windows-x64.zip">キーボード入力も使う方へ：HamType ＋ KoeType セット版</a>
 </p>
 

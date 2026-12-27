@@ -37,7 +37,7 @@ internal sealed class MultilingualRecognizer : IDisposable
             var timer = Stopwatch.StartNew();
             string text = model.Transcribe(samples, recording.Requested, cancellation).Trim();
             if (recording.Requested is null or "ja")
-                text = SpokenParentheses.Resolve(text, samples, model, cancellation);
+                text = SpokenNumbers.Resolve(text, samples, model, cancellation);
             // The cohere_v2 decoder does not return a detected language code.
             LastRun = new RecognizedRun(recording.Requested, samples.Length / 16000.0, timer.ElapsedMilliseconds);
             return text;

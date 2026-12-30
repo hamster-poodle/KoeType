@@ -96,7 +96,8 @@ namespace KoeType.Desktop
             CancellationToken cancellation,
             Action? onInputDispatched = null,
             Action<DictationRange?>? captureRange = null,
-            Replacement? replacement = null)
+            Replacement? replacement = null,
+            SpellingKeys? recording = null)
         {
             if (start.IsEmpty)
             {
@@ -141,6 +142,8 @@ namespace KoeType.Desktop
             try { startFocus = await startFocusTask.WaitAsync(TimeSpan.FromMilliseconds(800), cancellation); }
             catch (TimeoutException) { startFocus = null; }
             catch (OperationCanceledException) { return InsertOutcome.Failed("取り消したため、入力していません。"); }
+            if (recording != null && !await recording.ReturnAsync(startFocus, cancellation))
+                return recording.Failure ?? InsertOutcome.Blocked(TargetGuard.UnverifiedField);
             FocusedElementInfo? nowFocus = await RecheckAsync(startFocus, cancellation);
             if (cancellation.IsCancellationRequested)
             {
@@ -158,8 +161,12 @@ namespace KoeType.Desktop
 
             try
             {
-                DictationRange? range = replacement?.Range;
-                if (captureRange != null)
+                var position = recording?.Position;
+                if (position != null && !await Task.Run(() => position.Restore(
+                    () => StillSameTarget(start, hotkeyVirtualKey, cancellation) == null)))
+                    return InsertOutcome.Blocked(TargetGuard.UnverifiedField);
+                DictationRange? range = replacement?.Range ?? position?.Range;
+                if (captureRange != null && range == null)
                 {
                     // Range support is optional. A slow accessibility provider must
                     // not prevent a normal, guarded first insertion.
@@ -170,10 +177,10 @@ namespace KoeType.Desktop
                     }
                     catch (TimeoutException) { }
                     catch (OperationCanceledException) { return InsertOutcome.Failed("取り消したため、入力していません。"); }
-                    captureRange(range);
                 }
+                captureRange?.Invoke(range);
                 return await InsertAsync(text, start, startFocus, hotkeyVirtualKey, cancellation,
-                    onInputDispatched, replacement, range).ConfigureAwait(true);
+                    onInputDispatched, replacement, range, position).ConfigureAwait(true);
             }
             finally
             {
@@ -193,7 +200,8 @@ namespace KoeType.Desktop
         }
 
         private static async Task<InsertOutcome> InsertAsync(string text, TargetSnapshot start, FocusedElementInfo? startFocus,
-            int hotkeyVirtualKey, CancellationToken cancellation, Action? onInputDispatched, Replacement? replacement, DictationRange? range)
+            int hotkeyVirtualKey, CancellationToken cancellation, Action? onInputDispatched, Replacement? replacement, DictationRange? range,
+            RecordingPosition? position)
         {
             const string changed = "入力欄の選択が変わったため、入力していません。";
             InsertOutcome? refusal = null;
@@ -204,7 +212,12 @@ namespace KoeType.Desktop
                 return refusal?.Reason;
             }
             bool Select() => replacement == null || replacement.Range.Select(replacement.Expected, text.Length, () => Check() == null);
-            string? CheckSelection() => replacement != null && !replacement.Range.IsSelected(replacement.Expected) ? changed : Check();
+            string? CheckSelection()
+            {
+                if (position != null && !position.IsCurrent())
+                    return (refusal = InsertOutcome.Blocked(TargetGuard.UnverifiedField)).Reason;
+                return replacement != null && !replacement.Range.IsSelected(replacement.Expected) ? changed : Check();
+            }
             void Restore() => replacement?.Range.RestoreCaret(replacement.Expected);
             string? problem = Check();
             if (problem != null)

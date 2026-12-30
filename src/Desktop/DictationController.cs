@@ -553,7 +553,7 @@ namespace KoeType.Desktop
             {
                 return keys.Failure ?? cancelled;
             }
-            if (!keys.CheckTarget() || token.IsCancellationRequested) return keys.Failure ?? cancelled;
+            if (token.IsCancellationRequested) return keys.Failure ?? cancelled;
             result.Text = CorrectionDictionary.Compose(plan.Text, slots, new int[slots.Length]);
             bool selectable = slots.Any(s => s.Selectable);
             DictationRange? range = null;
@@ -564,7 +564,7 @@ namespace KoeType.Desktop
                 ui?.Post(_ => keys.AfterDispatch(selectable && range != null), null);
             }
             var outcome = await TextInsertion.RunAsync(result.Text, state.Target, startFocus, recordingKey, token,
-                Dispatched, captured => range = captured);
+                Dispatched, captured => range = captured, recording: keys);
             if (disposed || token.IsCancellationRequested || outcome.Status is not (ResultStatus.Inserted or ResultStatus.Unconfirmed))
                 return keys.Failure != null && outcome.Status == ResultStatus.NotInserted ? keys.Failure : outcome;
             keys.AfterDispatch(selectable && range != null);

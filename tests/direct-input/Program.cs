@@ -13,7 +13,7 @@ using KoeType.Desktop;
 using Hamster.Spelling;
 using NAudio.Wave;
 
-// Only the child process's plain text field receives input. The dictionary and text are test fixtures.
+// Only the dedicated child processes' plain text fields receive input.
 internal static class DirectInputTests
 {
     private static int failures;
@@ -44,7 +44,11 @@ internal static class DirectInputTests
             start.Tick += async (_, _) =>
             {
                 start.Stop();
-                try { await TypingAsync(folder, args[0]); }
+                try
+                {
+                    await WithTarget(Path.Combine(folder, "position.txt"), start => RecordingPositionAsync(folder, start));
+                    await TypingAsync(folder, args[0]);
+                }
                 catch (Exception ex) { Expect(false, "no exception: " + ex); }
                 finally { context.ExitThread(); }
             };
@@ -409,32 +413,13 @@ internal static class DirectInputTests
             Path.GetFullPath(Path.Combine(models, "..", "native")), Path.GetFullPath(models));
         if (!Available(Keys.Escape) || !Available(Keys.Space))
             throw new Exception("Another recording or shortcut is active; the test cannot own the review keys");
-        using Process child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--target \"{output}\"") { UseShellExecute = false })!;
-        NativeMethods.AllowSetForegroundWindow(child.Id);
-        try
+        await WithTarget(output, async start =>
         {
-            TargetSnapshot? start = null;
-            for (int i = 0; i < 100 && start == null; i++)
-            {
-                await Task.Delay(100);
-                TargetSnapshot now = TargetSnapshot.Capture();
-                // During startup the form can have focus before Shown selects
-                // the actual editor. Bind the test to that specific field.
-                if (now.ProcessId == (uint)child.Id && long.TryParse(Read(output + ".ready"), out var field) &&
-                    now.FocusWindow == (IntPtr)field && EditControlInsertion.IsStandardEdit(now.FocusWindow)) start = now;
-                else if (i % 10 == 5)
-                {
-                    child.Refresh();
-                    Release(0xFF);
-                    NativeMethods.SetForegroundWindow(child.MainWindowHandle);
-                }
-            }
-            if (start == null) throw new Exception("Test window did not come to the foreground");
             Task<FocusedElementInfo?> startFocus = FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(800));
             var original = new FocusedElementInfo { RuntimeId = new[] { 3, 1 }, IsEnabled = true };
             var other = new FocusedElementInfo { RuntimeId = new[] { 3, 2 }, IsEnabled = true };
             Expect(TargetGuard.Check(start, original, start, other) is { Status: ResultStatus.NotInserted, OfferCopy: true },
-                "switching fields blocks insertion and offers the result for copying");
+                "a different field at the final guard blocks insertion and offers the result for copying");
             original.IsPassword = true;
             Expect(TargetGuard.Check(start, original, start, other) is { OfferCopy: false }, "a password field at recording start is refused");
             original.IsPassword = false;
@@ -455,6 +440,35 @@ internal static class DirectInputTests
             if (!keys.TrySetDictationHotkey(new(HotkeyModifiers.None, Keys.F24)))
                 throw new Exception("Could not register the test recording key");
             await ReconvertAsync(controller, service, settings, history, start, output, text, models, folder, recognizer, pcm, numeric);
+        });
+    }
+
+    private static async Task WithTarget(string output, Func<TargetSnapshot, Task> test)
+    {
+        using Process child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--target \"{output}\"") { UseShellExecute = false })!;
+        NativeMethods.AllowSetForegroundWindow(child.Id);
+        try
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                await Task.Delay(100);
+                TargetSnapshot now = TargetSnapshot.Capture();
+                // During startup the form can have focus before Shown selects
+                // the actual editor. Bind the test to that specific field.
+                if (now.ProcessId == (uint)child.Id && long.TryParse(Read(output + ".ready"), out var field) &&
+                    now.FocusWindow == (IntPtr)field && EditControlInsertion.IsStandardEdit(now.FocusWindow))
+                {
+                    await test(now);
+                    return;
+                }
+                if (i % 10 == 5)
+                {
+                    child.Refresh();
+                    Release(0xFF);
+                    NativeMethods.SetForegroundWindow(child.MainWindowHandle);
+                }
+            }
+            throw new Exception("Test window did not come to the foreground");
         }
         finally
         {
@@ -523,9 +537,27 @@ internal static class DirectInputTests
             passedKeys += key.ToString();
             committed += current + value;
             initial = current = "";
-            await Until(() => KeysMatch() && Read(output) == committed && !controller.CanReconvert &&
-                VisibleStrip() == null, $"ordinary {key} passes through once and ends reconversion");
+            try
+            {
+                await Until(() => KeysMatch() && Read(output) == committed && !controller.CanReconvert &&
+                    VisibleStrip() == null, $"ordinary {key} passes through once and ends reconversion");
+            }
+            catch
+            {
+                Console.WriteLine($"Ordinary {key}: text matches={Read(output) == committed}, keys match={KeysMatch()}, " +
+                    $"length={Read(output).Length}/{committed.Length}, caret={SendMessage(start.FocusWindow, 0x00B0, 0, 0).ToInt64() & 65535}, " +
+                    $"key count difference={Read(output + ".keys").Length - passedKeys.Length}, available={Available(key)}, " +
+                    $"changes={Changes() - before}, active={controller.CanReconvert}, pid={TargetSnapshot.Capture().ProcessId}/{start.ProcessId}");
+                throw;
+            }
             Expect(Changes() == before + 1, $"only the ordinary {key} changes the field");
+        }
+        async Task ClearLastCharacter()
+        {
+            Select(start, committed.Length - 1, committed.Length);
+            SendMessage(start.FocusWindow, 0x0303, 0, 0); // WM_CLEAR
+            committed = committed[..^1];
+            await Until(() => Read(output) == committed, "remove the final character in the test editor");
         }
         async Task Record(string? transcript, string expected, bool editable = true, bool hold = false)
         {
@@ -550,6 +582,7 @@ internal static class DirectInputTests
                 await Ordinary(Keys.Space, " ");
                 Expect(controller.Phase == DictationPhase.Recording && VisibleStrip() == null,
                     "Space does not stop recording");
+                await ClearLastCharacter(); // Restore the starting text before checking insertion.
             }
             int before = Changes();
             Key(start, Keys.F24);
@@ -874,8 +907,8 @@ internal static class DirectInputTests
             finally { SendMessage(start.FocusWindow, 0x00CF, 0, 0); }
         }
 
-        // The user can move to another field during decoding and come back
-        // before the result arrives. Do not insert a stale transcript.
+        // The original caret no longer exists after deleting the last character.
+        // Switching back during decoding must not authorize a new insertion point.
         using (var resume = new ManualResetEventSlim())
         {
             var offers = new List<DictationResult>();
@@ -902,14 +935,16 @@ internal static class DirectInputTests
             File.Delete(output + ".switch");
             File.WriteAllText(output + ".return", "");
             await Until(() => TargetSnapshot.Capture().FocusWindow == start.FocusWindow, "return to original field");
+            await ClearLastCharacter();
+            int before = Changes();
             resume.Set();
             await Until(() => controller.Phase == DictationPhase.Idle, "discard late insertion");
             Expect(history.Latest is { Status: ResultStatus.NotInserted, Text: "紙。" } &&
-                Read(output) == committed && Read(output + ".other") == "" && KeysMatch() && !controller.CanReconvert,
-                "focus change during recognition prevents insertion even after returning to the original field");
+                Changes() == before && Read(output) == committed && Read(output + ".other") == "" && KeysMatch() && !controller.CanReconvert,
+                "a lost insertion point prevents insertion even after returning to the original field");
             controller.InputBlocked -= offers.Add;
             Expect(offers.Count == 1 && offers[0] == history.Latest,
-                "a delayed result blocked by a focus change is offered for copying exactly once");
+                "a delayed result blocked by a lost insertion point is offered for copying exactly once");
         }
 
         using var release = new ManualResetEventSlim();
@@ -940,6 +975,137 @@ internal static class DirectInputTests
             "focus change leaves both fields intact and never teaches an unconfirmed edit");
     }
 
+    private static void Select(TargetSnapshot target, int from, int to)
+    {
+        RequireFocus(target);
+        SendMessage(target.FocusWindow, 0x00B1, from, to); // EM_SETSEL
+        var actual = SendMessage(target.FocusWindow, 0x00B0, 0, 0).ToInt64(); // EM_GETSEL
+        if (actual != (from | (to << 16)))
+            throw new Exception($"Expected selection {from}..{to}, got {actual & 65535}..{actual >> 16}");
+    }
+
+    private static async Task RecordingPositionAsync(string folder, TargetSnapshot first)
+    {
+        string output = Path.Combine(folder, "position.txt");
+        using var keys = new HotkeyManager();
+        using var indicator = new RecordingIndicator();
+        var history = new ResultHistory();
+        var service = new Recording();
+        using var controller = new DictationController(service, null, keys, indicator, history,
+            () => new DesktopSettings { MuteWhileRecording = false }, new CorrectionDictionary(Path.Combine(folder, "position.json")),
+            Task.FromResult<SpellingModel?>(null));
+        keys.DictationPressed += (_, _) => controller.HandleHotkey();
+        keys.CancelPressed += (_, _) => controller.Cancel();
+        if (!keys.TrySetDictationHotkey(new(HotkeyModifiers.None, Keys.F24))) throw new Exception("F24 is unavailable");
+        const string spoken = "紙。";
+        service.Decode = (_, _) => spoken;
+        var offers = new List<DictationResult>();
+        controller.InputBlocked += offers.Add;
+
+        async Task Begin(int from, int to)
+        {
+            Select(first, from, to);
+            Key(first, Keys.F24);
+            await Until(() => controller.Phase == DictationPhase.Recording, "start dictation on the original range");
+            await Task.Delay(250);
+        }
+        async Task Stop(TargetSnapshot active, ResultStatus status)
+        {
+            var previous = history.Latest;
+            Key(active, Keys.F24);
+            await Until(() => controller.Phase == DictationPhase.Idle, "finish dictation after the move", 10000);
+            Expect(history.Latest is { Text: spoken } result && result != previous && result.Status == status &&
+                !Application.OpenForms.OfType<SpellingStrip>().Any(s => s.Visible),
+                $"new result after the move: expected {status}, got {history.Latest?.Status} {history.Latest?.Note}");
+        }
+        async Task ReturnToFirst()
+        {
+            File.WriteAllText(output + ".return", "");
+            await Until(() => !File.Exists(output + ".return") && TargetSnapshot.Capture().FocusWindow == first.FocusWindow,
+                "focus the original test editor");
+        }
+
+        Key(first, Keys.D1);
+        Key(first, Keys.D2);
+        Key(first, Keys.D3);
+        await Until(() => Read(output) == "123", "prepare the original text");
+        File.WriteAllText(output + ".switch", "");
+        await Until(() => TargetSnapshot.Capture() is { } now && now.Foreground == first.Foreground &&
+            now.FocusWindow != first.FocusWindow && EditControlInsertion.IsStandardEdit(now.FocusWindow), "prepare a second editor");
+        File.Delete(output + ".switch");
+        var second = TargetSnapshot.Capture();
+        Key(second, Keys.Space);
+        await Until(() => Read(output + ".other") == " ", "prepare the second field");
+        await ReturnToFirst();
+        string value = Read(output);
+        int changes = Read(output + ".changes").Length;
+        await Begin(1, 1);
+        Select(first, value.Length, value.Length);
+        await Stop(first, ResultStatus.Inserted);
+        value = value.Insert(1, spoken);
+        Expect(Read(output) == value && Read(output + ".changes").Length == changes + 1 && Read(output + ".other") == " ",
+            "moving the caret in the same editor inserts once at the recording-start position");
+
+        await Begin(3, 4);
+        Select(first, 0, 0);
+        File.WriteAllText(output + ".switch", "");
+        await Until(() => TargetSnapshot.Capture().FocusWindow == second.FocusWindow, "change fields while recording");
+        File.Delete(output + ".switch");
+        Select(second, 1, 1);
+        Key(second, Keys.Space);
+        await Until(() => Read(output + ".other") == "  ", "Space passes through once in the other field");
+        Expect(controller.Phase == DictationPhase.Recording, "Space does not stop recording");
+        await Stop(second, ResultStatus.Inserted);
+        value = value.Remove(3, 1).Insert(3, spoken);
+        Expect(Read(output) == value && Read(output + ".changes").Length == changes + 2 && Read(output + ".other") == "  " &&
+            (!controller.CanReconvert || TargetSnapshot.Capture().FocusWindow == first.FocusWindow),
+            "only the recording-start selection is replaced; the other field keeps its typing and keys");
+
+        await ReturnToFirst();
+        string app = output + ".app";
+        using var decoded = new ManualResetEventSlim();
+        service.Decode = (_, token) => { decoded.Wait(TimeSpan.FromSeconds(3), token); return spoken; };
+        await Begin(2, 2);
+        await WithTarget(app, async other =>
+        {
+            Key(other, Keys.D3);
+            await Until(() => Read(app) == "3", "type in the other process while recording");
+            var stopped = Stop(other, ResultStatus.Inserted);
+            await Until(() => controller.Phase == DictationPhase.Transcribing, "recognize with another process active");
+            Key(other, Keys.Space);
+            await Until(() => Read(app) == "3 ", "Space works in the other process during recognition");
+            decoded.Set();
+            await stopped;
+            value = value.Insert(2, spoken);
+            Expect(Read(output) == value && Read(output + ".changes").Length == changes + 3 && Read(output + ".other") == "  " &&
+                Read(app) == "3 " && Read(app + ".changes") == ".." && Read(app + ".other") == "" && offers.Count == 0 &&
+                (!controller.CanReconvert || TargetSnapshot.Capture().FocusWindow == first.FocusWindow),
+                "switching processes inserts once into the starting editor and leaves the other process untouched");
+        });
+
+        await ReturnToFirst();
+        await Begin(1, 1);
+        File.WriteAllText(output + ".switch", "");
+        await Until(() => TargetSnapshot.Capture().FocusWindow == second.FocusWindow, "leave the target before cancelling");
+        File.Delete(output + ".switch");
+        var previous = history.Latest;
+        Key(second, Keys.Escape);
+        await Until(() => controller.Phase == DictationPhase.Idle, "cancel from the other field");
+        Expect(history.Latest == previous && offers.Count == 0 && TargetSnapshot.Capture().FocusWindow == second.FocusWindow &&
+            Read(output) == value && Read(output + ".other") == "  ", "cancel does not restore focus or insert text");
+
+        await ReturnToFirst();
+        await Begin(1, 1);
+        File.WriteAllText(output + ".remove", "");
+        await Until(() => !NativeMethods.IsWindow(first.FocusWindow) && TargetSnapshot.Capture().FocusWindow == second.FocusWindow,
+            "destroy the recording-start control while leaving its window open");
+        await Stop(second, ResultStatus.NotInserted);
+        Expect(Read(output) == value && Read(output + ".changes").Length == changes + 3 && Read(output + ".other") == "  " &&
+            !controller.CanReconvert && offers.Count == 1 && offers[0] == history.Latest,
+            "a destroyed editor offers the result once without falling back to the surviving control");
+        controller.InputBlocked -= offers.Add;
+    }
+
     private static bool Available(Keys key)
     {
         const int probe = 0x4720;
@@ -947,17 +1113,22 @@ internal static class DirectInputTests
         return NativeMethods.UnregisterHotKey(IntPtr.Zero, probe);
     }
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
-    private static void Key(TargetSnapshot target, Keys key, bool hold = false)
+    private static void RequireFocus(TargetSnapshot target)
     {
         var now = TargetSnapshot.Capture();
         if (now.ProcessId != target.ProcessId || now.FocusWindow != target.FocusWindow ||
             now.Foreground != target.Foreground || now.InMenu || Control.ModifierKeys != Keys.None)
-            throw new Exception($"Test field not ready: same process={now.ProcessId == target.ProcessId}, " +
+            throw new Exception($"Test field not ready: pid={now.ProcessId}/{target.ProcessId}, " +
                 $"same field={now.FocusWindow == target.FocusWindow}, foreground={now.Foreground == target.Foreground}, " +
                 $"menu={now.InMenu}, modifiers={Control.ModifierKeys}");
+    }
+
+    private static void Key(TargetSnapshot target, Keys key, bool hold = false)
+    {
+        RequireFocus(target);
         var down = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
         down.U.ki.wVk = (ushort)(key & Keys.KeyCode);
         var up = down;
@@ -973,7 +1144,14 @@ internal static class DirectInputTests
 
     private static string Read(string file)
     {
-        try { return File.Exists(file) ? File.ReadAllText(file) : string.Empty; }
+        // The child writes its edit events while the parent observes them.
+        try
+        {
+            if (!File.Exists(file)) return string.Empty;
+            using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
         catch (IOException) { return "?"; }
     }
 
@@ -1018,6 +1196,12 @@ internal static class DirectInputTests
                     File.Delete(output + ".return");
                     box.Focus();
                     box.Select(box.TextLength, 0);
+                }
+                if (File.Exists(output + ".remove"))
+                {
+                    File.Delete(output + ".remove");
+                    other.Focus();
+                    box.Dispose();
                 }
                 if (File.Exists(output + ".quit") || Environment.TickCount64 - started > 60000) form.Close();
             };

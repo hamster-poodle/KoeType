@@ -37,6 +37,15 @@ namespace KoeType.Desktop
 
         public bool IsOwnProcess => ProcessId == (uint)Environment.ProcessId;
 
+        public bool CanReturnTo() =>
+            !IsEmpty && !IsOwnProcess && !InMenu && FocusWindow != IntPtr.Zero &&
+            NativeMethods.GetWindowThreadProcessId(Foreground, out var pid) == ThreadId && pid == ProcessId &&
+            NativeMethods.GetWindowClassName(Foreground) == ClassName &&
+            (Foreground == FocusWindow || NativeMethods.IsChild(Foreground, FocusWindow)) &&
+            NativeMethods.IsWindowEnabled(Foreground) && NativeMethods.IsWindowVisible(Foreground) &&
+            NativeMethods.IsWindowEnabled(FocusWindow) && NativeMethods.IsWindowVisible(FocusWindow) &&
+            !NativeMethods.IsIconic(Foreground);
+
         public static TargetSnapshot Capture()
         {
             TargetSnapshot snapshot = new TargetSnapshot();
@@ -204,6 +213,8 @@ namespace KoeType.Desktop
         {
             return RuntimeId is { Length: > 0 } && other.RuntimeId != null && RuntimeId.SequenceEqual(other.RuntimeId);
         }
+
+        public bool SameElementAsCurrent() => Query(out _) is { HasKeyboardFocus: true } current && SameElementAs(current);
 
         public bool DifferentElementFrom(FocusedElementInfo other) =>
             RuntimeId is { Length: > 0 } && other.RuntimeId is { Length: > 0 } && !SameElementAs(other);

@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.18/KoeType-1.0.1-beta.18-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a><br>
-  <a href="https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.24/HamType-KoeType-Windows-x64.zip">キーボード入力も使う方へ：HamType ＋ KoeType セット版</a>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/KoeType-1.0.1-beta.19-Windows-x64.zip"><img src="docs/readme/windows.svg" width="310" alt="Windows版をダウンロード（x64・ベータ版・ZIP）"></a><br>
+  <a href="https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/HamType-KoeType-Windows-x64.zip">キーボード入力も使う方へ：HamType ＋ KoeType セット版</a>
 </p>
 
 <p align="center">
@@ -19,6 +19,7 @@
 
 <p align="center">
   <kbd>Copilot</kbd> で録音、もう一度押して入力。<br>
+  Windowsでは、対応する入力欄で録音を始めると、カーソル位置や選択範囲を覚えておきます。<br>
   そのまま続きを打てます。Windowsでは <kbd>←</kbd> <kbd>→</kbd> で語を選び、<kbd>↑</kbd> <kbd>↓</kbd> で候補を変更。
 </p>
 

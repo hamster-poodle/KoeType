@@ -18,6 +18,10 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     private readonly TargetSnapshot target;
     public Task<FocusedElementInfo?> Original { get; }
     private readonly bool nativeField;
+    private readonly TaskCompletionSource<RecordingPosition?> opening = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private AutomationElement? originalElement;
+    private uint capturedAt;
+    private bool away, inserting;
     private readonly System.Windows.Forms.Timer watch = new() { Interval = 45 };
     private readonly CancellationTokenSource lost = new();
     private readonly Channel<Command> commands = Channel.CreateUnbounded<Command>();
@@ -49,15 +53,20 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         mouse = OnMouse;
         nativeField = EditControlInsertion.IsStandardEdit(target.FocusWindow);
         // Web editors share an HWND. A slow first UIA request may return the *next* field.
-        const uint Show = 0x8002, Hide = 0x8003, Focus = 0x8005;
+        const uint Destroy = 0x8001, Show = 0x8002, Hide = 0x8003, Focus = 0x8005;
         const int Client = -4;
         bool chromium = NativeMethods.GetWindowClassName(target.FocusWindow).StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal);
         var ready = chromium ? new TaskCompletionSource<IntPtr>(TaskCreationOptions.RunContinuationsAsynchronously) : null;
         IntPtr renderer = IntPtr.Zero;
         bool shown = false;
-        focusChanged = (hook, evt, window, obj, child, _, _) =>
+        focusChanged = (hook, evt, window, obj, child, _, time) =>
         {
             if (hook != focusHook || stopped) return;
+            if (evt == Destroy && obj == 0 && (window == target.FocusWindow || window == target.Foreground))
+            {
+                Fail(InsertOutcome.Blocked(TargetGuard.UnverifiedField));
+                return;
+            }
             // Chromium replaces its placeholder tree (hide, show, focus) on first UIA access.
             if (ready != null && !ready.Task.IsCompleted && obj == Client && child < 0)
             {
@@ -74,20 +83,109 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
                     if (evt == Focus && shown && ready.TrySetResult(target.FocusWindow)) return;
                 }
             }
-            if (evt == Focus) Fail(InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。"));
+            if (evt == Focus && !nativeField) Leave(time);
         };
-        if (!nativeField && !target.IsOwnProcess && target.FocusWindow != IntPtr.Zero)
+        if (!target.IsOwnProcess && target.FocusWindow != IntPtr.Zero)
         {
             uint thread = NativeMethods.GetWindowThreadProcessId(target.FocusWindow, out uint pid);
             if (thread != 0 && pid != 0)
-                focusHook = SetWinEventHook(chromium ? Show : Focus, Focus, IntPtr.Zero, focusChanged, pid, thread, 0);
+                focusHook = SetWinEventHook(Destroy, Focus, IntPtr.Zero, focusChanged, pid, thread, 0);
         }
-        Original = !nativeField && focusHook == IntPtr.Zero
-            ? Task.FromResult<FocusedElementInfo?>(null)
-            : FocusedElementInfo.BeginQuery(afterQuery, ready?.Task);
+        if (focusHook == IntPtr.Zero && !nativeField)
+        {
+            Original = Task.FromResult<FocusedElementInfo?>(null);
+            opening.SetResult(null);
+        }
+        else
+        {
+            Original = FocusedElementInfo.BeginQuery((element, info) =>
+            {
+                RecordingPosition? position = null;
+                try
+                {
+                    if (!stopped && !target.IsOwnProcess && !target.InMenu && focusHook != IntPtr.Zero)
+                    {
+                        position = RecordingPosition.Capture(target, info, element);
+                        originalElement = element;
+                        capturedAt = unchecked((uint)Environment.TickCount);
+                    }
+                }
+                finally { opening.SetResult(position); }
+                afterQuery?.Invoke(element, info);
+            }, ready?.Task);
+        }
         CreateHandle(new CreateParams { Caption = "KoeType.Spelling", Parent = NativeMethods.HWND_MESSAGE });
         watch.Tick += WatchTarget;
         if (!target.IsEmpty && !target.IsOwnProcess && CheckTarget()) watch.Start();
+    }
+
+    // Until the opening selection is known, another editor in the same HWND
+    // could be mistaken for the original. WinEvents can arrive after the query.
+    private void Leave(uint? eventTime = null)
+    {
+        if (inserting || Position == null ||
+            eventTime.HasValue && unchecked((int)(eventTime.Value - capturedAt)) <= 0)
+        {
+            Fail(InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。"));
+            return;
+        }
+        away = true;
+        Unregister();
+    }
+
+    public RecordingPosition? Position => opening.Task.IsCompletedSuccessfully ? opening.Task.Result : null;
+
+    public async Task<bool> ReturnAsync(FocusedElementInfo? original, CancellationToken token)
+    {
+        try
+        {
+            await opening.Task.WaitAsync(TimeSpan.FromMilliseconds(800), token);
+            if (stopped || token.IsCancellationRequested) return false;
+            if (!SameWindow()) Leave();
+            if (stopped) return false;
+            if (away)
+            {
+                if (Position == null || !target.CanReturnTo()) return false;
+                if (NativeMethods.GetForegroundWindow() != target.Foreground)
+                {
+                    NativeMethods.SetForegroundWindow(target.Foreground);
+                    if (!await WaitForFocusAsync(() => NativeMethods.GetForegroundWindow() == target.Foreground, token))
+                        return false;
+                }
+
+                // A window can restore its last focused child by itself. Only
+                // request a change if the remembered editor is not that child.
+                if (!await Task.Run(async () =>
+                {
+                    if (SameWindow() && (nativeField || original?.SameElementAsCurrent() == true)) return true;
+                    var field = nativeField ? AutomationElement.FromHandle(target.FocusWindow) : originalElement;
+                    if (field == null || !field.Current.IsEnabled || field.Current.IsPassword ||
+                        stopped || token.IsCancellationRequested || NativeMethods.GetForegroundWindow() != target.Foreground ||
+                        !target.CanReturnTo()) return false;
+                    field.SetFocus();
+                    return await WaitForFocusAsync(() => SameWindow() &&
+                        (nativeField || original?.SameElementAsCurrent() == true), token);
+                }, token).WaitAsync(TimeSpan.FromMilliseconds(1200), token)) return false;
+            }
+            if (stopped || token.IsCancellationRequested || !CheckTarget()) return false;
+            away = false;
+            inserting = true;
+            nextCheck = 0;
+            ProtectDuringRecognition();
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    private static async Task<bool> WaitForFocusAsync(Func<bool> ready, CancellationToken token)
+    {
+        long until = Environment.TickCount64 + 500;
+        while (!ready())
+        {
+            if (Environment.TickCount64 >= until) return false;
+            await Task.Delay(10, token);
+        }
+        return true;
     }
 
     private void ReleaseFocusHook()
@@ -107,7 +205,7 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     // Do not let an early Enter submit a chat while recognition is still running.
     public void ProtectDuringRecognition()
     {
-        if (target.IsEmpty || target.IsOwnProcess || !CheckTarget()) return;
+        if (target.IsEmpty || target.IsOwnProcess || stopped || away || !SameWindow() || registered.Count != 0) return;
         Register(Keys.Enter);
         Register(Keys.Space);
         Register(Keys.Space, shift: true);
@@ -124,6 +222,7 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
 
     public void AfterDispatch(bool selectable)
     {
+        inserting = true;
         ReleaseFocusHook();
         if (stopped || Active || !CheckTarget()) return;
         Unregister();
@@ -219,16 +318,19 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
 
     private async void WatchTarget(object? sender, EventArgs e)
     {
+        if (stopped || disposed || away) return;
+        if (!SameWindow()) { Leave(); return; }
         if (!CheckTarget() || !Original.IsCompletedSuccessfully || Environment.TickCount64 < nextCheck) return;
         var focus = Original.Result;
         // Web fields can share an HWND. Final insertion also checks the UIA
         // identity again, independently of this early release of the keys.
         if (nativeField || focus?.RuntimeId is not { Length: > 0 }) return;
         nextCheck = long.MaxValue;
+        bool wasInserting = inserting;
         var current = await FocusedElementInfo.QueryAsync(TimeSpan.FromMilliseconds(400));
-        if (disposed || stopped) return;
-        if (current != null && CheckField(current) && focus.DifferentElementFrom(current))
-            Fail(InsertOutcome.Blocked("入力欄の選択が変わったため、入力していません。"));
+        if (disposed || stopped || away || wasInserting != inserting) return;
+        if (current != null && focus.DifferentElementFrom(current)) Leave();
+        else if (current != null) CheckField(current);
         nextCheck = Environment.TickCount64 + 250;
     }
 

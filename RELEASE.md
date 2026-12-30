@@ -1,8 +1,14 @@
-# KoeType 1.0.1 Beta 18（Windows x64）
+# KoeType 1.0.1 Beta 19（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.18/KoeType-1.0.1-beta.18-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.18/KoeType-1.0.1-beta.18-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/KoeType-1.0.1-beta.19-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/KoeType-1.0.1-beta.19-Windows-x64.zip.sha256)
 
-**[HamType Preview 24とのセット版](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.24/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/HamType/releases/download/v0.1.0-preview.24/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 24とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/HamType-KoeType-Windows-x64.zip.sha256)
+
+## 途中で別の場所をクリックしても、録音を始めた位置に戻って入力
+
+対応する入力欄では、録音開始時のカーソル位置や選択範囲を記憶します。録音中や音声認識中に別のアプリや入力欄に移っても、元の欄に戻ってその位置に入力します。文字を選択していた場合は、その部分を話した文で置き換えます。
+
+元の入力位置を確認できない場合や、入力時に元の欄の文章が録音開始時と異なる場合は、自動入力せずに認識結果を「履歴」に残します。
 
 ## 数字・日付の括弧や区切りを声とSpaceで切り替え
 
@@ -44,10 +50,10 @@ Windows版の自動判別・日本語指定で使えます。単に「よんて�
 
 再変換は、入力した文とカーソル位置を確認できる欄で使えます。複数の語を直してから、続けて文字を打つか **Enter** を押すと、確定した修正をHamTypeと共有します。
 
-短い発話で別の言語になる場合は「話す言語」を指定してください。入力できなかった文章は「履歴」からコピーできます。
+短い発話で別の言語になる場合は「話す言語」を指定してください。
 
 未署名のベータ版のため、Windowsが警告を表示することがあります。更新時は必要な履歴をコピーしてKoeTypeを終了し、新版を空のフォルダに展開します。設定と登録語は引き継がれます。
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.18/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.18/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.19/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.19/THIRD_PARTY.md)

@@ -11,7 +11,7 @@ namespace KoeType.Desktop;
 
 // Keep positions, never a copy of the field or a live UIA range (providers
 // can move both endpoints when the text changes). Readbacks are independent.
-internal sealed class DictationRange
+internal sealed partial class DictationRange
 {
     private readonly TargetSnapshot target;
     private readonly FocusedElementInfo? original;
@@ -29,8 +29,13 @@ internal sealed class DictationRange
         this.start = start;
     }
 
-    public static DictationRange? Capture(TargetSnapshot target, FocusedElementInfo? original)
+    public static DictationRange? Capture(TargetSnapshot target, FocusedElementInfo? original) =>
+        Capture(target, original, null, out _, bothEndpoints: false);
+
+    internal static DictationRange? Capture(TargetSnapshot target, FocusedElementInfo? original,
+        AutomationElement? opening, out int end, bool bothEndpoints = true)
     {
+        end = -1;
         try
         {
             if (original is { IsPassword: true } or { IsEnabled: false } or { ValueReadOnly: true })
@@ -41,36 +46,50 @@ internal sealed class DictationRange
             int offset;
             if (native)
             {
-                if (!probe.Selection(out offset, out _)) return null;
+                if (!probe.Selection(out offset, out end)) return null;
             }
             else
             {
-                if (!AutomationSelection(element!, out _, out var document, out var selection)) return null;
+                if (opening != null && !opening.Equals(element)) return null;
+                if (!AutomationSelection(opening ?? element!, out _, out var document, out var selection)) return null;
                 // A caret on the provider's trailing boundary is the end of
                 // this field, even when it sorts just after DocumentRange.End.
-                if (selection.CompareEndpoints(Start, document, End) > 0)
-                    selection.MoveEndpointByRange(Start, document, End);
-                offset = Offset(document, selection);
+                ClampTrailingBoundary(document, selection);
+                offset = Offset(document, selection, Start);
                 if (offset < 0) return null;
+                if (bothEndpoints)
+                {
+                    end = selection.CompareEndpoints(Start, selection, End) == 0
+                        ? offset : Offset(document, selection, End);
+                    if (end < offset) return null;
+                }
             }
             return probe.Current() ? new DictationRange(target, original, native, offset) : null;
         }
         catch (Exception) { return null; }
     }
 
+    private static void ClampTrailingBoundary(TextPatternRange document, TextPatternRange selection)
+    {
+        if (selection.CompareEndpoints(Start, document, End) > 0)
+            selection.MoveEndpointByRange(Start, document, End);
+        if (selection.CompareEndpoints(End, document, End) > 0)
+            selection.MoveEndpointByRange(End, document, End);
+    }
+
     // A WebView contenteditable can move a range past the start of its own
     // document and into a neighbouring control. Count forward from *this*
     // document, using the same provider units as Verify (including emoji).
     // Never read the text before the caret.
-    private static int Offset(TextPatternRange document, TextPatternRange selection)
+    private static int Offset(TextPatternRange document, TextPatternRange selection, TextPatternRangeEndpoint endpoint)
     {
-        if (document.CompareEndpoints(Start, selection, Start) == 0) return 0;
+        if (document.CompareEndpoints(Start, selection, endpoint) == 0) return 0;
         int low = 0, high = 1;
         while (true)
         {
             var test = document.Clone();
             int moved = test.MoveEndpointByUnit(Start, TextUnit.Character, high);
-            int order = test.CompareEndpoints(Start, selection, Start);
+            int order = test.CompareEndpoints(Start, selection, endpoint);
             if (order == 0) return moved;
             if (order > 0) break;
             if (moved != high) return -1;
@@ -82,7 +101,7 @@ internal sealed class DictationRange
             int mid = low + (high - low) / 2;
             var test = document.Clone();
             if (test.MoveEndpointByUnit(Start, TextUnit.Character, mid) != mid) return -1;
-            int order = test.CompareEndpoints(Start, selection, Start);
+            int order = test.CompareEndpoints(Start, selection, endpoint);
             if (order == 0) return mid;
             if (order < 0) low = mid;
             else high = mid;
@@ -261,15 +280,29 @@ internal sealed class DictationRange
     private static bool AutomationSelection(AutomationElement element, out TextPattern text,
         out TextPatternRange document, out TextPatternRange selection)
     {
+        selection = null!;
+        return AutomationDocument(element, out text, out document) &&
+            ReadSelection(element, text, document, out selection);
+    }
+
+    private static bool AutomationDocument(AutomationElement element, out TextPattern text, out TextPatternRange document)
+    {
         text = null!;
-        document = selection = null!;
+        document = null!;
         if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var pattern) ||
             pattern is not TextPattern provider || provider.SupportedTextSelection == SupportedTextSelection.None)
             return false;
         text = provider;
+        document = text.DocumentRange;
+        return true;
+    }
+
+    private static bool ReadSelection(AutomationElement element, TextPattern text, TextPatternRange document,
+        out TextPatternRange selection)
+    {
+        selection = null!;
         var ranges = text.GetSelection();
         if (ranges.Length != 1) return false;
-        document = text.DocumentRange;
         selection = ranges[0];
         if (selection.CompareEndpoints(Start, document, Start) < 0) return false;
         if (selection.CompareEndpoints(End, document, End) <= 0) return true;

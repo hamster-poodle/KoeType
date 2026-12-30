@@ -94,9 +94,10 @@ internal static class WebInputTests
                     Console.WriteLine($"PASS {field} / no typing into auto-advancing web fields while clipboard is locked");
                 }
                 foreach (string field in new[] { "rich", "plain" })
-                foreach (string test in new[] { "quick-switch", "busy-switch", "busy-switch-back", "busy-start", "busy-stop",
+                foreach (string test in new[] { "reference", "quick-switch", "busy-switch", "busy-switch-back", "busy-start", "busy-stop",
                     "unavailable", "switch-back", "refuse-first", "review", "continue",
-                    "switch", "switch-before-input", "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
+                    "switch", "switch-before-input", "moved-before-input", "selected-before-input", "changed-before-input", "replaced",
+                    "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
                 {
                     Console.WriteLine($"RUN {field} / {test}");
                     await Check(page, field, test, Path.Combine(folder, $"{field}-{test}.json"));
@@ -182,7 +183,8 @@ internal static class WebInputTests
         Console.WriteLine("PASS fresh focus, read-only and password properties");
     }
 
-    private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected, int Appearances, bool Duplicate, int Pastes, int Changes, int Keys);
+    private sealed record State(string Active, string Value, string Other, int Enters, int Arrows, int Selected,
+        int Appearances, bool Duplicate, int Pastes, int Changes, int Keys, bool VisitedOther, bool Stray);
 
     private sealed class Page(Process child, IntPtr window)
     {
@@ -198,6 +200,7 @@ internal static class WebInputTests
 
         public void Guard(State state, string field, bool sending = false)
         {
+            if (state.Stray) throw new InvalidOperationException($"Input reached another editor: {state}");
             var now = TargetSnapshot.Capture();
             if (child.HasExited || now.ProcessId != child.Id || now.Foreground != window || now.InMenu ||
                 !NativeMethods.IsChild(window, now.FocusWindow) || state.Active != field ||
@@ -269,22 +272,28 @@ internal static class WebInputTests
 
         var start = await page.Read(field);
         if (start.Value != "前後" || start.Other != "前後") throw new InvalidDataException(start.ToString());
-        if (test is "empty" or "selected" or "end") start = await page.Read(test);
-        string prefix = test switch { "empty" => "", "selected" => "前😀", "end" => "前後", _ => "前" };
+        bool selectedText = test is "selected" or "selected-before-input";
+        if (selectedText) start = await page.Read("selected");
+        else if (test is "empty" or "end") start = await page.Read(test);
+        string prefix = selectedText ? "前😀" : test switch { "empty" => "", "end" => "前後", _ => "前" };
         string suffix = test is "empty" or "end" ? "" : "後";
         string text = prefix + Heard + suffix, edited = prefix + Edited + suffix;
         page.Guard(start, field);
         // Wait for the accessibility tree to reflect the test fixture reset.
         // WebView2 publishes selection updates independently of script results.
-        var ready = Stopwatch.StartNew();
-        while (test != "cold")
+        async Task WaitForCaret(string id, string value, string left, string selection = "")
         {
-            if (await Task.Run(() => Ready(field, start.Value, prefix, test == "selected" ? "旧" : ""))) break;
-            if (ready.Elapsed >= Timeout) throw new TimeoutException("WebView2 did not publish the initial caret");
-            page.Guard(await page.Read(), field);
-            await Task.Delay(25);
+            var ready = Stopwatch.StartNew();
+            while (!await Task.Run(() => Ready(id, value, left, selection)))
+            {
+                if (ready.Elapsed >= Timeout) throw new TimeoutException($"WebView2 did not publish the caret in {id}");
+                page.Guard(await page.Read(), id);
+                await Task.Delay(25);
+            }
         }
+        if (test != "cold") await WaitForCaret(field, start.Value, prefix, selectedText ? "旧" : "");
         bool switching = test is "quick-switch" or "busy-switch" or "busy-switch-back";
+        bool restore = test is "switch-before-input" or "switch-back" or "reference" or "moved-before-input" or "selected-before-input";
         string initial = switching ? test : test switch { "busy-start" => "busy", "refuse-first" => "refuse", "locked" => "auto", _ => "read" };
         page.Guard(await page.Read(initial), field, sending: true);
         controller.HandleHotkey();
@@ -295,7 +304,7 @@ internal static class WebInputTests
             page.Guard(await page.Read("busy"), field, sending: true);
         }
         else if (!switching) page.Guard(await page.Read(), field);
-        if (switching || test is "switch-before-input" or "switch-back" or "unavailable" or "refuse-first" or "locked")
+        if (switching || restore || test is "changed-before-input" or "replaced" or "unavailable" or "refuse-first" or "locked")
         {
             var offers = new List<DictationResult>();
             controller.InputBlocked += offers.Add;
@@ -304,23 +313,49 @@ internal static class WebInputTests
             await Task.Delay(850);
             if (switching || test is "refuse-first" or "locked")
                 page.Guard(await page.Read(), expected);
-            else if (test == "unavailable")
-                page.Guard(await page.Read("unavailable"), field);
+            else if (test == "reference")
+            {
+                if ((await page.Read(test)).Active != "") throw new Exception("Original page still focused");
+            }
+            else if (test == "changed-before-input")
+            {
+                page.Guard(await page.Read(test), field);
+                await WaitForCaret(field, "別後", "別");
+            }
+            else if (test is "unavailable" or "replaced")
+                page.Guard(await page.Read(test), field);
+            else if (test is "moved-before-input" or "selected-before-input")
+                page.Guard(await page.Read(selectedText ? "moved" : "end"), field);
             else
             {
                 page.Guard(await page.Read("switch"), other);
                 if (test == "switch-back")
                 {
-                    await Task.Delay(550);
-                    page.Guard(await page.Read("moved"), field);
+                    await WaitForCaret(other, "前後", "前");
+                    page.Guard(await page.Read("end"), field);
                 }
             }
+            if (restore && test != "reference")
+                await WaitForCaret(expected, start.Value, test is "switch-back" or "moved-before-input" ? "前後" : "前");
             var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             controller.StateChanged += (_, _) => { if (controller.Phase == DictationPhase.Idle) idle.TrySetResult(); };
             controller.HandleHotkey();
             await idle.Task.WaitAsync(Timeout);
             var state = await page.Read();
-            page.Guard(state, expected);
+            if (restore && state.Active != field)
+                throw new Exception($"Could not return to the original editor: {state.Active}; {history.Latest?.Status} {history.Latest?.Note}, pid={TargetSnapshot.Capture().ProcessId}");
+            page.Guard(state, restore ? field : expected);
+            if ((switching || test is "switch-before-input" or "switch-back") && !state.VisitedOther)
+                throw new Exception($"Focus never left the starting editor: {state}");
+            if (restore)
+            {
+                if (state.Value != text || state.Other != "前後" || state.Changes != 1 || state.Appearances != 1 ||
+                    state.Duplicate || state.Pastes > 1 || state.Enters != 0 || state.Arrows != 0 ||
+                    history.Items is not [{ Status: ResultStatus.Inserted, Text: Heard }] || offers.Count != 0 ||
+                    Strip != null || (state.Active != field && controller.CanReconvert))
+                    throw new Exception($"Expected one insertion at the opening range: {state}, {history.Latest?.Status}, {history.Latest?.Note}");
+                return;
+            }
             if (test == "locked")
             {
                 if (state.Value != "前後" || state.Other != "前後" || state.Keys != 0 || state.Pastes != 0 ||
@@ -336,8 +371,10 @@ internal static class WebInputTests
                     throw new Exception($"Rejected first paste: {history.Latest?.Status}, attempts={state.Pastes}");
                 return;
             }
-            if (state.Value != "前後" || state.Other != "前後" || state.Appearances != 0 ||
-                state.Pastes != 0 || offers is not [{ Status: ResultStatus.NotInserted, Text: Heard }] || offers[0] != history.Latest)
+            string unchanged = test == "changed-before-input" ? "別後" : "前後";
+            if (state.Value != unchanged || state.Other != "前後" || state.Appearances != 0 || state.Changes != 0 ||
+                state.Pastes != 0 || state.Keys != 0 || controller.CanReconvert || Strip != null ||
+                offers is not [{ Status: ResultStatus.NotInserted, Text: Heard }] || offers[0] != history.Latest)
                 throw new Exception($"Expected one copy offer and both editors unchanged: {state}, {history.Latest?.Status}");
             if (test == "unavailable" && history.Latest.Note != TargetGuard.UnverifiedField)
                 throw new Exception($"Expected a field verification failure: {history.Latest.Note}");

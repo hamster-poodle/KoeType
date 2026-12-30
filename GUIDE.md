@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。ファイルの照合には、PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.18-Windows-x64.zip -Algorithm SHA256` を実行し、同じリリースの `.sha256` と比較してください。
+配布版は未署名です。PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.19-Windows-x64.zip -Algorithm SHA256` を実行し、[配布ページ](https://github.com/hamster-poodle/KoeType/releases/tag/v1.0.1-beta.19)の同名の `.sha256` と比較してください。セット版のファイル名は `HamType-KoeType-Windows-x64.zip` です。
 
 ### 更新通知
 
@@ -60,6 +60,12 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 2. **録音キー（標準は Copilot キー）** を押して話します。
 3. 話し終わったら **録音キー** をもう一度押します。文が入力欄に表示されたら、そのまま続きを打つか、次の録音を始められます。Enterは不要です。
 
+**途中で別の場所をクリックしたとき：** 対応する入力欄では、録音を始めたときのカーソル位置や選択範囲を記憶します。録音中や音声認識中に別のアプリや入力欄に移っても、元の欄に戻ってその位置に入力します。文字を選択していた場合は、その部分を話した文で置き換えます。
+
+元の入力位置を確認できない場合や、入力時に元の欄の文章が録音開始時と異なる場合は、自動入力せずに認識結果を「履歴」に残します。画面右下の「最後の結果をコピー」か「履歴」からコピーし、入力したい場所に **Ctrl＋V** で貼り付けてください。履歴は最大20件で、KoeTypeを終了すると消えます。
+
+文章の変更を確認するため、KoeTypeは対応する入力欄のテキストを端末内で読み取り、照合用の値を一時的に作ります。欄にあった文章は保存せず、外部にも送りません。
+
 録音や認識の途中で取り消すには **Esc** を押します。入力後に表記を直すには、続けて入力する前に **← →** または **Space** を押します。
 
 録音中は赤いランプがゆっくり明滅し、白いマイクが台座の上で左右に揺れます。静かなときは小さく、声が入ると揺れが大きくなり、横の音波も明るくなります。録音を確定してから入力まで約 0.3 秒以上かかるときだけ、同じ位置にリングが回ります。Windows のアニメーションをオフにすると、録音中は静止したマイクとランプ、入力待ちは 3 点で表示します。
@@ -95,7 +101,7 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 - **話す言語：** 設定の「話す言語」は「自動判別」が既定です。対応言語を指定することもできます。1回の録音で選択を固定し、設定変更は次の録音から使います。
 - **自動起動：**「設定」→「サインイン時に自動起動」をオンにすると、次回からは通知領域で待機します。ウィンドウを閉じても、選んだ録音キーは使えます。
 
-録音を始めた入力欄を確認できた場合のみ一度だけ入力します。実際に別のウィンドウや入力欄へ移った場合は、自動入力を中止します。入力欄を確認できずに未入力となった場合も、画面右下に「最後の結果をコピー」を表示します。このボタンを押すと、入力したい場所に **Ctrl＋V** で貼り付けられます。表示が消えた後も「履歴」からコピーできます。履歴は最大 20 件で、KoeType を終了すると消えます。マイクは Windows の「設定 → システム → サウンド」で選択した既定の入力を使います。
+マイクは Windows の「設定 → システム → サウンド」で選択した既定の入力を使います。
 
 ### 日本語の同音語を自動で選ぶ
 
@@ -177,7 +183,11 @@ Windowsでは「履歴」→「要注意語」で行を選ぶと、表記ごと�
 
 On Windows, right-click the tray icon and choose **Updates** to check now, reopen an available release or turn off daily checks. Only public version information is fetched from GitHub. No audio, text or dictionary is sent. Installation is manual.
 
-Place the cursor in a text field. Press the recording shortcut, speak, then press it again. On Windows, the text appears in the field. Keep typing or start another recording without pressing Enter. KoeType does not send your message. If the text does not reach its field, open **History** to copy it.
+Place the cursor in a text field. Press the recording shortcut, speak, then press it again. On Windows, you can keep typing or start another recording without pressing Enter. KoeType does not send your message.
+
+In supported Windows text fields, KoeType remembers the cursor position or selection when recording starts. If you switch apps or fields during recording or transcription, KoeType returns to the original field and inserts the text there, replacing any text you had selected. If KoeType cannot verify the original position or the text in the field has changed since recording started, it skips insertion and keeps the transcript in **History** for you to copy.
+
+To check for changes, KoeType reads the text in supported fields on your device and generates a temporary value for comparison. It does not save the original text or send it off your device.
 
 **Speech language** defaults to **Auto-detect**. Choose a language to use it for the entire recording. The display language is independent of the speech language.
 

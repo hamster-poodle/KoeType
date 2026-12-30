@@ -19,9 +19,11 @@ internal static class WebTarget
         <input id="secret" type="password" autocomplete="off">
         <script>
         const fields = [document.querySelector('textarea'), document.querySelector('div')];
-        let field, other, enters, arrows, appearances, duplicate, refuse, pastes, changes, keys;
+        let field, other, enters, arrows, appearances, duplicate, refuse, pastes, changes, keys, visitedOther, stray;
+        document.addEventListener('focusin', e => { if (e.target === other) visitedOther = true; });
         document.addEventListener("paste", e => {
            pastes++;
+           if (e.target !== field) stray = true;
            if (refuse && e.target === field) e.preventDefault();
         });
         const text = el => el.tagName === 'TEXTAREA' ? el.value : el.innerText;
@@ -44,11 +46,19 @@ internal static class WebTarget
           field = fields[index]; other = fields[1-index];
           fields[0].value = fields[1].textContent = '前後';
           enters = arrows = appearances = pastes = changes = keys = 0; duplicate = refuse = false;
+          visitedOther = stray = false;
           window.moveOnInput = false;
           focusAt(field, 1);
         }
-        function change() {
-          const value = '前橋と箸。後';
+        function replaceField() {
+          // Same HWND, DOM id, contents and caret, but a different editor.
+          const clone = field.cloneNode(true);
+          field.replaceWith(clone);
+          fields[fields.indexOf(field)] = clone;
+          field = clone;
+          focusAt(field, 1);
+        }
+        function change(value) {
           if (field === fields[0]) field.value = value;
           else field.textContent = value;
           focusAt(field, value.length - 1);
@@ -59,7 +69,7 @@ internal static class WebTarget
           if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') arrows++;
         }, true);
         document.addEventListener('input', e => {
-          if (e.target !== field) return;
+          if (e.target !== field) { stray = true; return; }
           changes++;
           if (window.moveOnInput) { window.moveOnInput = false; focusAt(other, 1); }
           const value = text(field);
@@ -70,7 +80,8 @@ internal static class WebTarget
           return {Active: document.hasFocus() ? document.activeElement.id : '',
                   Value: text(field), Other: text(other), Enters: enters, Arrows: arrows,
                   Selected: field === fields[0] ? field.selectionEnd - field.selectionStart : getSelection().toString().length,
-                  Appearances: appearances, Duplicate: duplicate, Pastes: pastes, Changes: changes, Keys: keys};
+                  Appearances: appearances, Duplicate: duplicate, Pastes: pastes, Changes: changes, Keys: keys,
+                  VisitedOther: visitedOther, Stray: stray};
         }
         </script></html>
         """;
@@ -79,6 +90,9 @@ internal static class WebTarget
     {
         using var form = new Form { Text = "KoeType WebInputTests", Width = 620, Height = 310 };
         using var view = new WebView2 { Dock = DockStyle.Fill };
+        using var reference = new Form { Text = "KoeType reference", Width = 320, Height = 140 };
+        using var notes = new TextBox { Text = "資料", Dock = DockStyle.Top };
+        reference.Controls.Add(notes);
         form.Controls.Add(view);
         int result = 1;
         form.Shown += async (_, _) =>
@@ -101,6 +115,15 @@ internal static class WebTarget
                 while (await Task.Run(input.ReadLine) is { } command)
                 {
                     if (command == "quit") { result = 0; break; }
+                    if (command == "reference")
+                    {
+                        reference.Show();
+                        reference.Activate();
+                        notes.Focus();
+                        if (NativeMethods.GetForegroundWindow() != reference.Handle || !notes.Focused)
+                            throw new Exception("Reference window did not receive focus");
+                    }
+                    if (notes.Text != "資料") throw new Exception("Input reached the reference window");
                     string script = command switch
                     {
                         "plain" => "reset(0); state()",
@@ -111,7 +134,9 @@ internal static class WebTarget
                         "empty" => "prepare(false); state()",
                         "selected" => "prepare(true); state()",
                         "end" => "focusAt(field, 2); state()",
-                        "changed" => "change(); state()",
+                        "changed" => "change('前橋と箸。後'); state()",
+                        "changed-before-input" => "change('別後'); state()",
+                        "replaced" => "replaceField(); state()",
                         "moved" => "focusAt(field, 1); state()",
                         "auto" => "window.moveOnInput=true; state()",
                         "refuse" => "refuse = true; state()",
@@ -119,7 +144,7 @@ internal static class WebTarget
                         "quick-switch" => "setTimeout(() => focusAt(other, 1), 150); state()",
                         "busy-switch" => "setTimeout(() => focusAt(other, 1), 300); state()",
                         "busy-switch-back" => "setTimeout(() => focusAt(other, 1), 300); setTimeout(() => focusAt(field, 1), 600); state()",
-                        "read" or "busy" or "unavailable" => "state()",
+                        "read" or "busy" or "unavailable" or "reference" => "state()",
                         _ => throw new InvalidDataException(command)
                     };
                     Console.WriteLine(await view.ExecuteScriptAsync(script));

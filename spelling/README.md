@@ -41,6 +41,12 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
   Left and Right only navigate words, starting at the last and first respectively.
   Down/Space and Up/Shift+Space cycle forward and back in the vertical list.
   With several words the first press opens the first word without changing it.
+  In HamType composition and KoeType re-convertible dictation right after
+  insertion, `Shift+Right` (also usable from the start) and `Shift+Left` expand
+  the selection to include adjacent particles or standalone digits at the range
+  edge, and the opposite direction shrinks it. Expanding alone does not change
+  the displayed spelling, and manually combined ranges are excluded from
+  automatic personal dictionary learning.
 - `assets.json` pins the two files to put in the model directory. Regenerate
   them with `prepare.py`, and recalibrate `NameContext.g.cs` with
   `calibrate_names.py` when changing the model. The weights are external to
@@ -51,7 +57,8 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
   spelling takes precedence among matches that respect word boundaries.
   `TryLearn` merges a batch of confirmed manual choices by reading or spelling
   without changing fixed terms. Supply the original displayed word and final
-  spelling, not the whole sentence, previews or automatic decisions. `Replace`
+  spelling, not the whole sentence, previews, automatic decisions, or manually
+  combined ranges. `Replace`
   expects the snapshot originally opened by the grid. A stale edit cannot
   overwrite a newer dictionary.
 

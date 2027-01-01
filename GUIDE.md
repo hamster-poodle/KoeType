@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.19-Windows-x64.zip -Algorithm SHA256` を実行し、[配布ページ](https://github.com/hamster-poodle/KoeType/releases/tag/v1.0.1-beta.19)の同名の `.sha256` と比較してください。セット版のファイル名は `HamType-KoeType-Windows-x64.zip` です。
+配布版は未署名です。PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.20-Windows-x64.zip -Algorithm SHA256` を実行し、[配布ページ](https://github.com/hamster-poodle/KoeType/releases/tag/v1.0.1-beta.20)の同名の `.sha256` と比較してください。セット版のファイル名は `HamType-KoeType-Windows-x64.zip` です。
 
 ### 更新通知
 
@@ -122,6 +122,7 @@ Windows版で「話す言語」が **自動判別** または **日本語** の�
 | キー | 操作 |
 | --- | --- |
 | **← / →** | 候補を開き、前の語／次の語へ移る |
+| **Shift + ← / Shift + →** | 選択範囲を左／右へ広げる（逆方向で縮小） |
 | **Space / ↓** | 次の候補に変える |
 | **Shift + Space / ↑** | 前の候補に戻す |
 | **続きの文字を打つ** | 表記を確定し、続きを入力する |
@@ -130,9 +131,11 @@ Windows版で「話す言語」が **自動判別** または **日本語** の�
 
 たとえば「橋と橋。」なら、**←** で後ろの「橋」を選び、**↓** で「箸」に変えます。候補の行をクリックしても選べます。ほかの語に移っても、選んだ表記は残ります。
 
+**分かれた語をまとめて再変換する：** 再変換できる欄で音声入力直後に、**← / →** で語を選び、**Shift + →** で次の助詞や単独数字も範囲の端に含められます（左側へ広げるなら **Shift + ←**、逆方向で縮小）。**Shift + →** は先頭からも開始できます。たとえば「角2」「角に」「核に」と入力されたときは、「角」や「核」を選んで **Shift + →** でまとめ、**Space** で「角煮」、**Enter** で確定できます。範囲を広げる操作だけでは表記は変わりません。
+
 最初に **↑ / ↓** または **Shift + Space / Space** を押すと、変換できる語が複数なら先頭の語の一覧を開きます。1語だけなら、そのまま前／次の候補に変わります。**← / →** は語の移動専用で、1語のときも表記は変わりません。
 
-続きを打つか **Enter** で確定すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更は登録されません。
+続きを打つか **Enter** で確定すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更、まとめて変換した部分は自動登録されません。
 
 再変換は、入力した文とカーソル位置をWindowsから確認できる欄で使えます。確認できない欄では、入力した文をそのまま残します。候補がないときや再変換が終了したあと、EnterやSpaceは入力先のアプリで通常どおり動作します。
 
@@ -208,7 +211,9 @@ For standalone numbers or dates in fields that support re-conversion, press **Sp
 
 On Windows, press **←** to start with the last word or **→** to start with the first. These keys only move between words. Click a row in the vertical list, or use **Space / ↓** for the next spelling and **Shift + Space / ↑** for the previous one. If the list is closed, these candidate keys open it at the first word. With only one word they change its spelling immediately.
 
-Keep typing or press **Enter** to accept changes and save them in the shared **Words to review**. Press **Esc** to restore the initial spelling. Corrections are available only while KoeType can verify the inserted text and caret position. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
+Right after dictation in fields that support re-conversion, use **Shift + →** (including from the beginning with nothing selected) to expand the range right and include a following particle or standalone digit at the edge, or **Shift + ←** to expand left; press the opposite direction to shrink it. Expanding alone does not change the spelling. For example, for `角2`, `角に`, or `核に`, select `角` or `核`, press **Shift + →** to include the next part, press **Space** for `角煮`, and press **Enter** to confirm.
+
+Keep typing or press **Enter** to accept changes and save them in the shared **Words to review**. Press **Esc** to restore the initial spelling. Manually combined ranges are not automatically added to **Words to review**. Corrections are available only while KoeType can verify the inserted text and caret position. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
 
 The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
 

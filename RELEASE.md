@@ -1,8 +1,16 @@
-# KoeType 1.0.1 Beta 19（Windows x64）
+# KoeType 1.0.1 Beta 20（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/KoeType-1.0.1-beta.19-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/KoeType-1.0.1-beta.19-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/KoeType-1.0.1-beta.20-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/KoeType-1.0.1-beta.20-Windows-x64.zip.sha256)
 
-**[HamType Preview 24とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.19/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 25とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/HamType-KoeType-Windows-x64.zip.sha256)
+
+## Shift+←/→で変換範囲を広げてまとめて再変換
+
+再変換が使える欄で音声入力直後に、**← / →** で語を選び、**Shift + →** で次の助詞や単独数字も範囲の端に含められます（左側へ広げるなら **Shift + ←**、逆方向で縮小）。**Shift + →** は先頭からも開始できます。
+
+- たとえば「角2」「角に」「核に」と入力されたときは、「角」や「核」を選んで **Shift + →** でまとめ、**Space** で「角煮」、**Enter** で確定できます
+- 範囲を広げる操作だけでは表記は変わりません
+- まとめて変換した部分は個人辞書（要注意語）に自動登録されません
 
 ## 途中で別の場所をクリックしても、録音を始めた位置に戻って入力
 
@@ -56,4 +64,4 @@ Windows版の自動判別・日本語指定で使えます。単に「よんて�
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.19/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.19/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.20/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.20/THIRD_PARTY.md)

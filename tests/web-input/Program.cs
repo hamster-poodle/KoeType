@@ -225,11 +225,20 @@ internal static class WebInputTests
                 down.U.ki.dwFlags = 4; // KEYEVENTF_UNICODE
                 down.U.ki.wScan = '続';
             }
-            else down.U.ki.wVk = (ushort)key;
+            else
+            {
+                down.U.ki.wVk = (ushort)(key & Keys.KeyCode);
+                if ((key & Keys.KeyCode) is Keys.Left or Keys.Right) down.U.ki.dwFlags = 1; // KEYEVENTF_EXTENDEDKEY
+            }
             var up = down;
             up.U.ki.dwFlags |= NativeMethods.KEYEVENTF_KEYUP;
+            var shift = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
+            shift.U.ki.wVk = (ushort)Keys.ShiftKey;
+            var release = shift;
+            release.U.ki.dwFlags = NativeMethods.KEYEVENTF_KEYUP;
+            NativeMethods.INPUT[] inputs = key.HasFlag(Keys.Shift) ? [shift, down, up, release] : [down, up];
             Guard(state, field, sending: true);
-            if (NativeMethods.SendInput(2, [down, up], Marshal.SizeOf<NativeMethods.INPUT>()) != 2)
+            if (NativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeMethods.INPUT>()) != inputs.Length)
                 throw new InvalidOperationException($"Could not send {key}");
         }
     }
@@ -390,6 +399,13 @@ internal static class WebInputTests
             case "review":
                 await page.Press(field, Keys.Left, controller);
                 await Expect(field, text, Heard, true, "橋");
+                if (test == "review")
+                {
+                    await page.Press(field, Keys.Shift | Keys.Left, controller);
+                    await Expect(field, text, Heard, true, "と橋");
+                    await page.Press(field, Keys.Shift | Keys.Right, controller);
+                    await Expect(field, text, Heard, true, "橋");
+                }
                 await page.Press(field, Keys.Up, controller);
                 await Expect(field, edited, Edited, true, "ハシ");
                 await page.Press(field, Keys.Enter, controller);

@@ -28,8 +28,36 @@ public sealed class WindowsJapanese : IDisposable
 
     public static bool CanLearn(string reading, string before, string after) =>
         before != after &&
+        !(reading == "かくにん" && after == "角煮") &&
         !(reading == "たんに" && (before == "単位" || after == "単位")) &&
         !(reading is "てんぶ" or "てんむ" && (before == "天賦" || after == "天賦"));
+
+    // A single digit can stand for a sound when explicitly joining Japanese words.
+    public static string? DigitReading(char c) => (c >= '０' ? c - '０' : c - '0') switch
+    {
+        0 => "ぜろ", 1 => "いち", 2 => "に", 3 => "さん", 4 => "よん",
+        5 => "ご", 6 => "ろく", 7 => "なな", 8 => "はち", 9 => "きゅう",
+        _ => null
+    };
+
+    public static bool IsolatedDigit(string text, int at)
+    {
+        static bool PartOfNumber(char c) => char.IsDigit(c) || char.IsAsciiLetter(c);
+        static bool Separator(char c) => c is '.' or ',' or '/' or ':' or '-' or '．' or '，' or '／' or '：' or '－'
+            or '、' or 'ー' or '・';
+        // Protect both sides of dates such as 2月3日 and the IME's 2がつ3にち.
+        foreach (string unit in new[] { "年", "月", "日", "ねん", "がつ", "にち" })
+        {
+            int next = at + unit.Length + 1, previous = at - unit.Length - 1;
+            if (next < text.Length && char.IsDigit(text[next]) && text.AsSpan(at + 1, unit.Length).SequenceEqual(unit) ||
+                previous >= 0 && char.IsDigit(text[previous]) && text.AsSpan(previous + 1, unit.Length).SequenceEqual(unit))
+                return false;
+        }
+        return !(at > 0 && PartOfNumber(text[at - 1]) ||
+            at + 1 < text.Length && PartOfNumber(text[at + 1]) ||
+            at > 1 && Separator(text[at - 1]) && char.IsDigit(text[at - 2]) ||
+            at + 2 < text.Length && Separator(text[at + 1]) && char.IsDigit(text[at + 2]));
+    }
 
     [ComImport, Guid("019F7152-E6DB-11D0-83C3-00C04FDDB82E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IFELanguage

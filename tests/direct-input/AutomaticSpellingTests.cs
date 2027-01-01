@@ -35,7 +35,7 @@ internal static class AutomaticSpellingTests
                 string result = CorrectionDictionary.Compose(plan.Text, words, new int[words.Length]);
                 expect(result == raw && !words.Any(w => w.Source is "っ" or "ぶ" or "天" or "橋") &&
                     (!raw.Contains("実際") || words.Any(w => w is { Source: "実際", Reading: "じっさい" })) &&
-                    (!raw.Contains("実才") || words is [{ Source: "実才" }]) &&
+                    (!raw.Contains("実才") || words.Where(w => w.Selectable).ToArray() is [{ Source: "実才" }]) &&
                     (raw is not ("際" or "才") || words is [{ Reading: "さい", Candidates.Count: 2 }]),
                     $"whole words (cold: {cold}): {raw} → {result} ({time.ElapsedMilliseconds} ms, " +
                     $"{string.Join(", ", words.Select(w => $"{w.Source}/{w.Reading}"))})");
@@ -66,7 +66,7 @@ internal static class AutomaticSpellingTests
             dictionary.Replace([..Fragments, new(["天武", "天夢"], "てんむ")]);
             var name = await controller.AutomaticAsync("天武の才", dictionary.Index, true, default);
             var nameWords = await windows.ReviewAsync(name!, dictionary.Index, true, default);
-            expect(nameWords is [{ Source: "天武", Reading: "てんむ" }, { Source: "才" }] &&
+            expect(nameWords is [{ Source: "天武", Reading: "てんむ" }, { Source: "の", RangeOnly: true }, { Source: "才" }] &&
                 nameWords[0].Candidates[0] == "天武" && nameWords[0].Candidates.Contains("天賦") &&
                 nameWords[0].Candidates.Contains("天夢"), "a personal group retains the name and the manual expression choice");
             dictionary.Replace([..Fragments, new(["実験用"], "じっさい")]);

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
@@ -11,14 +10,15 @@ namespace KoeType.Desktop;
 
 // The initial result is already in the editor. Each confirmed replacement
 // becomes the only text a subsequent edit may replace. Never replay input.
-internal sealed class Reconversion(string source, ReviewWord[] words, WindowsCandidates candidates,
+internal sealed class Reconversion(string source, ReviewWord[] slots, WindowsCandidates candidates,
     SpellingKeys keys, DictationRange range, TargetSnapshot target, Task<FocusedElementInfo?> focus,
     DictationResult result, ResultHistory history, CorrectionDictionary dictionary)
 {
     private readonly string initial = result.Text;
-    private readonly string[] before = words.Select(w => w.Candidates[0]).ToArray();
-    private readonly int[] picks = new int[words.Length];
-    private readonly HashSet<int> loaded = [];
+    private ReviewWord[] words = slots;
+    private int[] picks = new int[slots.Length];
+    private sealed record Selection(ReviewWord[] Words, int[] Picks, int Origin, int Edge);
+    private Selection? selection, joined;
     private ManualCorrection[] confirmed = [];
     private SpellingStrip? menu;
     private int active = -1;
@@ -48,14 +48,70 @@ internal sealed class Reconversion(string source, ReviewWord[] words, WindowsCan
         }
     }
 
+    // Keep the original segmentation while resizing. Only picking a different
+    // spelling replaces the selected words with a single editable word.
+    private int Resize(int direction)
+    {
+        if (joined is { } prior && Math.Sign(prior.Origin - prior.Edge) == direction)
+            selection = prior;
+        var parts = selection?.Words ?? words;
+        var choices = selection?.Picks ?? picks;
+        bool Adjacent(int i, int j)
+        {
+            int left = Math.Min(i, j);
+            return (uint)j < parts.Length && parts[i].Reading.Length > 0 && parts[j].Reading.Length > 0 &&
+                parts[left].Start + parts[left].Source.Length == parts[left + 1].Start;
+        }
+        int origin = selection?.Origin ?? active;
+        if (origin < 0)
+        {
+            origin = direction < 0 ? Array.FindLastIndex(parts, w => w.Selectable) : Array.FindIndex(parts, w => w.Selectable);
+            // From the caret, include a trailing particle or a leading digit.
+            if (Adjacent(origin, origin - direction) && parts[origin - direction].RangeOnly) origin -= direction;
+        }
+        int edge = selection?.Edge ?? origin;
+        int next = edge + direction;
+        if (!Adjacent(edge, next)) return active < 0 ? origin : active;
+        joined = null;
+        if (next == origin)
+        {
+            (words, picks, selection) = (parts, choices, null);
+            return parts[origin].RangeOnly ? edge : origin;
+        }
+
+        int first = Math.Min(origin, next), end = Math.Max(origin, next) + 1;
+        var group = parts[first..end];
+        string reading = string.Concat(group.Select(w => w.Reading));
+        string display = string.Concat(group.Select((w, i) => w.Candidates[choices[first + i]]));
+        string original = source[parts[first].Start..(parts[end - 1].Start + parts[end - 1].Source.Length)];
+        var personal = dictionary.Index.Candidates(reading, original);
+        var combined = new ReviewWord(parts[first].Start, original, [display, .. personal ?? []], reading) { Before = null };
+        selection = new(parts, choices, origin, next);
+        words = [.. parts.AsSpan(0, first), combined, .. parts.AsSpan(end)];
+        picks = [.. choices.AsSpan(0, first), 0, .. choices.AsSpan(end)];
+        return first;
+    }
+
     private async Task<bool> ChangeAsync(SpellingKeys.Command command)
     {
         int next, delta;
         if (command.Candidate >= 0)
         {
-            if (active < 0 || command.Word != active) return true;
+            if (active < 0 || !ReferenceEquals(command.Word, words[active])) return true;
             next = active;
             delta = command.Candidate - picks[active];
+        }
+        else if ((command.Key & Keys.Shift) != 0)
+        {
+            next = Resize((command.Key & Keys.KeyCode) == Keys.Left ? -1 : 1);
+            delta = 0;
+        }
+        else if (selection is { } span && command.Key is Keys.Left or Keys.Right)
+        {
+            (words, picks, selection) = (span.Words, span.Picks, null);
+            next = command.Key == Keys.Left ? Math.Min(span.Origin, span.Edge) : Math.Max(span.Origin, span.Edge);
+            while (!words[next].Selectable) next += command.Key == Keys.Left ? 1 : -1;
+            delta = 0;
         }
         else
         {
@@ -68,14 +124,15 @@ internal sealed class Reconversion(string source, ReviewWord[] words, WindowsCan
             };
             (next, delta) = ConversionNavigation.Move(words, active, key, static w => w.Selectable);
             if (next < 0) return false;
+            if (next != active) joined = null;
         }
         var word = words[next];
-        if (word.Reading.Length != 0 && loaded.Add(next))
+        if (word.Reading.Length != 0 && !word.HasMenu)
         {
             string display = word.Candidates[picks[next]];
             var forms = await candidates.ManualAsync(word.Reading, display, word.Candidates);
             if (!Active) return false;
-            words[next] = word = word with { Candidates = forms };
+            words[next] = word = word with { Candidates = forms, HasMenu = true };
             picks[next] = Array.IndexOf(forms, display);
         }
         int[] pending = (int[])picks.Clone();
@@ -89,7 +146,10 @@ internal sealed class Reconversion(string source, ReviewWord[] words, WindowsCan
         {
             if (!await ReplaceAsync(text)) return false;
             picks[next] = pending[next];
-            confirmed = words.Select((w, i) => new ManualCorrection(w.Reading, before[i], w.Candidates[picks[i]]))
+            if (selection != null && delta != 0) (joined, selection) = (selection, null);
+            // A combined range has no individual word to learn.
+            confirmed = words.Select((w, i) => new ManualCorrection(w.Before == null ? "" : w.Reading,
+                    w.Before ?? "", w.Candidates[picks[i]]))
                 .Where(c => c.Reading.Length != 0 && WindowsJapanese.CanLearn(c.Reading, c.Before, c.After)).ToArray();
         }
         if (!Active || !keys.CheckTarget()) return false;
@@ -97,9 +157,9 @@ internal sealed class Reconversion(string source, ReviewWord[] words, WindowsCan
         {
             var anchor = await AnchorAsync();
             if (!Active || !keys.CheckTarget()) return false;
-            menu = new SpellingStrip(source, words, picks, keys, target, anchor);
+            menu = new SpellingStrip(keys, target, anchor);
         }
-        menu.Display(active = next);
+        menu.Display(text, words, picks, active = next);
         return true;
     }
 

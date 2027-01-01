@@ -556,18 +556,19 @@ namespace KoeType.Desktop
             if (token.IsCancellationRequested) return keys.Failure ?? cancelled;
             result.Text = CorrectionDictionary.Compose(plan.Text, slots, new int[slots.Length]);
             bool selectable = slots.Any(s => s.Selectable);
+            bool canResize = japanese && slots.Any(s => s.Selectable && s.Reading.Length > 0);
             DictationRange? range = null;
             void Dispatched()
             {
                 OnInputDispatched(state);
                 // A browser can already show the text while its clipboard is being restored.
-                ui?.Post(_ => keys.AfterDispatch(selectable && range != null), null);
+                ui?.Post(_ => keys.AfterDispatch(selectable && range != null, canResize), null);
             }
             var outcome = await TextInsertion.RunAsync(result.Text, state.Target, startFocus, recordingKey, token,
                 Dispatched, captured => range = captured, recording: keys);
             if (disposed || token.IsCancellationRequested || outcome.Status is not (ResultStatus.Inserted or ResultStatus.Unconfirmed))
                 return keys.Failure != null && outcome.Status == ResultStatus.NotInserted ? keys.Failure : outcome;
-            keys.AfterDispatch(selectable && range != null);
+            keys.AfterDispatch(selectable && range != null, canResize);
             if (range == null || !await range.MatchesAsync(result.Text))
                 return outcome;
             // A WebView clipboard reader may belong to a different process.

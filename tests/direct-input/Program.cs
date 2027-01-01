@@ -693,6 +693,62 @@ internal static class DirectInputTests
         await Finish(Keys.Enter);
         Expect(history.Latest?.Text == "2026/12/27" && controller.Dictionary.Entries.Count == 0,
             "number choices update history without teaching a word");
+        foreach (string heard in new[] { "角2", "角に", "核に", "角２" })
+        {
+            await Record(heard + "。", heard + "。");
+            await Press(Keys.Right, heard[..1]);
+            int unchanged = Changes();
+            await Press(Keys.Shift | Keys.Right, heard);
+            await Press(Keys.Shift | Keys.Left, heard[..1]);
+            await Press(Keys.Shift | Keys.Right, heard);
+            Expect(Changes() == unchanged, "resizing does not rewrite the editor");
+            await Press(Keys.Space, "角煮", "角煮。");
+            await Press(Keys.Shift | Keys.Left, heard[..1], heard + "。");
+            await Press(Keys.Shift | Keys.Right, heard);
+            await Press(Keys.Space, "角煮", "角煮。");
+            await Finish(heard == "角2" ? Keys.Enter : Keys.Escape);
+        }
+        await Record("核に。", "核に。");
+        await Press(Keys.Shift | Keys.Left, "核に");
+        await Press(Keys.Shift | Keys.Right, "核");
+        await Finish(Keys.Escape);
+        await Record("紙と雨。", "紙と雨。");
+        await Press(Keys.Shift | Keys.Left, "と雨");
+        await Press(Keys.Shift | Keys.Left, "紙と雨");
+        await Press(Keys.Shift | Keys.Right, "と雨");
+        await Press(Keys.Shift | Keys.Right, "雨");
+        await Press(Keys.Left, "紙");
+        await Press(Keys.Shift | Keys.Right, "紙と");
+        await Press(Keys.Shift | Keys.Right, "紙と雨");
+        await Press(Keys.Up, "カミトアメ", "カミトアメ。");
+        await Finish(Keys.Escape);
+        await Record("角2を食べる。", "角2を食べる。");
+        await Press(Keys.Shift | Keys.Right, "角2");
+        await Press(Keys.Space, "角煮", "角煮を食べる。");
+        await Press(Keys.Right, "食べる");
+        await Press(Keys.Left, "角煮");
+        await Finish(Keys.Enter);
+        Expect(controller.Dictionary.Entries.Count == 0, "combined corrections never teach individual words");
+        await Record("確認。", "確認。");
+        await Press(Keys.Space, "角煮", "角煮。");
+        await Finish(Keys.Enter);
+        Expect(controller.Dictionary.Entries.Count == 0, "a misheard final ん does not teach a different reading");
+        foreach (string fragment in new[] { "角20", "角2.5", "角2/3", "角2月3日", "角A2", "角、雨" })
+        {
+            await Record(fragment, fragment);
+            await Press(Keys.Shift | Keys.Right, "角");
+            await Finish(Keys.Escape);
+        }
+        await Record("紙、角2。", "紙、角2。");
+        await Press(Keys.Right, "紙");
+        await Press(Keys.Up, "カミ", "カミ、角2。");
+        await Press(Keys.Right, "角");
+        await Press(Keys.Shift | Keys.Right, "角2");
+        await Press(Keys.Space, "角煮", "カミ、角煮。");
+        await Finish(Keys.Enter);
+        Expect(controller.Dictionary.Entries.Count == 1 && controller.Dictionary.Index.Candidates("かみ", "") is ["紙", "カミ"],
+            "joining a range preserves a preceding correction of a different length");
+        controller.Dictionary.Replace([]);
         await Record(clear, clear, hold: true);
         await Ordinary(Keys.D1, "1");
         await Record("紙と雨。", "紙と雨。");
@@ -1131,9 +1187,11 @@ internal static class DirectInputTests
         RequireFocus(target);
         var down = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
         down.U.ki.wVk = (ushort)(key & Keys.KeyCode);
+        // Numpad arrows can synthesize a Shift release when Num Lock is on.
+        if ((key & Keys.KeyCode) is Keys.Left or Keys.Right) down.U.ki.dwFlags = 1; // KEYEVENTF_EXTENDEDKEY
         var up = down;
-        up.U.ki.dwFlags = NativeMethods.KEYEVENTF_KEYUP;
-        var shift = down;
+        up.U.ki.dwFlags |= NativeMethods.KEYEVENTF_KEYUP;
+        var shift = new NativeMethods.INPUT { type = NativeMethods.INPUT_KEYBOARD };
         shift.U.ki.wVk = (ushort)Keys.ShiftKey;
         var release = shift;
         release.U.ki.dwFlags = NativeMethods.KEYEVENTF_KEYUP;

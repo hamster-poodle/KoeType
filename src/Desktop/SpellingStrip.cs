@@ -13,9 +13,8 @@ internal sealed class SpellingStrip : Form
 {
     private const TextFormatFlags Flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
         TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-    private readonly string original;
-    private readonly ReviewWord[] slots;
-    private readonly int[] picks;
+    private ReviewWord[] slots = [];
+    private int[] picks = [];
     private readonly SpellingKeys keys;
     private readonly Rectangle? anchor;
     private readonly Rectangle area;
@@ -27,12 +26,8 @@ internal sealed class SpellingStrip : Form
     private Rectangle line, tray, underline;
     private string leftText = "", rightText = "", before = "", after = "";
 
-    public SpellingStrip(string original, ReviewWord[] slots, int[] picks,
-        SpellingKeys keys, TargetSnapshot target, Rectangle? anchor)
+    public SpellingStrip(SpellingKeys keys, TargetSnapshot target, Rectangle? anchor)
     {
-        this.original = original;
-        this.slots = slots;
-        this.picks = picks;
         this.keys = keys;
         this.anchor = anchor;
         area = (anchor.HasValue ? Screen.FromRectangle(anchor.Value) : Screen.FromHandle(target.Foreground)).WorkingArea;
@@ -85,13 +80,14 @@ internal sealed class SpellingStrip : Form
         base.Dispose(disposing);
     }
 
-    public void Display(int next)
+    public void Display(string preview, ReviewWord[] words, int[] choices, int next)
     {
         list.Pressed = -1;
-        var current = slots[next];
-        bool sameWord = active == next;
+        var current = words[next];
+        bool sameWord = active >= 0 && ReferenceEquals(slots[active], current);
+        slots = words;
+        picks = choices;
         active = next;
-        string preview = CorrectionDictionary.Compose(original, slots, picks);
         int start = current.Start;
         for (int i = 0; i < active; i++)
             start += slots[i].Candidates[picks[i]].Length - slots[i].Source.Length;
@@ -208,7 +204,7 @@ internal sealed class SpellingStrip : Form
                     return;
                 case 0x0202:
                     int hit = IndexFromPoint(new Point((int)m.LParam));
-                    if (hit >= 0 && hit == Pressed && owner.keys.CheckTarget()) owner.keys.Click(owner.active, hit);
+                    if (hit >= 0 && hit == Pressed && owner.keys.CheckTarget()) owner.keys.Click(owner.slots[owner.active], hit);
                     Pressed = -1;
                     return;
             }

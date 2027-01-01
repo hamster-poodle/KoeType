@@ -7,7 +7,10 @@ namespace Hamster.Spelling;
 public sealed record ReviewWord(int Start, string Source, IReadOnlyList<string> Candidates,
     string Reading) : Slot(Start, Source, Candidates)
 {
-    public bool Selectable => Reading.Length != 0 || Candidates.Count > 1;
+    public bool RangeOnly { get; init; }
+    public bool HasMenu { get; init; }
+    public string? Before { get; init; } = Candidates[0];
+    public bool Selectable => !RangeOnly && (Reading.Length != 0 || Candidates.Count > 1);
 }
 
 public sealed partial class WindowsCandidates
@@ -20,6 +23,10 @@ public sealed partial class WindowsCandidates
     // Keep the displayed spelling on the first page even for long lists.
     public static string[] Menu(string kana, string display, IEnumerable<string> personal, IReadOnlyList<string> windows)
     {
+        // Windows splits かく + に and reads the transcribed 角 as かど.
+        // Offer the dish on the whole span only; never rewrite a particle automatically.
+        if (kana == "かくに" || display is "角に" or "角2" or "角２")
+            personal = personal.Prepend("角煮");
         var forms = personal.Prepend(display);
         if (Kana(kana))
         {
@@ -58,6 +65,9 @@ public sealed partial class WindowsCandidates
         // to a personal group. Offer the alternative only in this expression.
         ReviewWord Editable(int start, string source, string[] forms, string reading)
         {
+            // A short utterance of かくに can acquire a final ん in recognition.
+            if (source == "確認" && reading == "かくにん" && start == 0 && text.TrimEnd('。', '！', '？') == source)
+                forms = [.. forms.Union(["角煮"])];
             if (source == "天武" && !forms.Contains("天賦"))
             {
                 int index = Array.BinarySearch(offsets, start);
@@ -78,8 +88,30 @@ public sealed partial class WindowsCandidates
                 cancellation.ThrowIfCancellationRequested();
                 int start = offsets[i];
                 var head = words[i++];
-                if (start < cursor || !head.StartsPhrase || !Kana(head.Reading) || offsets[i] > limit) continue;
+                if (start < cursor || offsets[i] > limit) continue;
                 string key = head.Reading, source = head.Value;
+                if (source is [var c] && WindowsJapanese.DigitReading(c) is { } digit)
+                {
+                    if (WindowsJapanese.IsolatedDigit(text, start))
+                        result.Add(new(start, source, [source], digit) { RangeOnly = true });
+                    continue;
+                }
+                if (!Kana(key)) continue;
+                // Windows restarts the analysis after a digit, even for a particle.
+                if (!head.StartsPhrase || start > 0 && char.IsDigit(text[start - 1]) &&
+                    source is "を" or "に" or "の" or "と" or "で" or "は" or "が" or "も" or "へ")
+                {
+                    if (source == key)
+                    {
+                        for (int j = 0; j < source.Length; j++)
+                        {
+                            string part = source[j].ToString();
+                            result.Add(new(start + j, part, [part], part) { RangeOnly = true });
+                        }
+                    }
+                    else result.Add(new(start, source, [source], key) { RangeOnly = true });
+                    continue;
+                }
                 var personal = dictionary.Candidates(key, source);
                 if (personal is { Length: 1 }) result.Add(new(start, source, personal, ""));
                 else result.Add(Editable(start, source, personal == null ? [source] : new[] { source }.Union(personal).ToArray(), key));

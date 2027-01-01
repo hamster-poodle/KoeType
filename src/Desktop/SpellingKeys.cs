@@ -6,6 +6,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Windows.Automation;
 using System.Windows.Forms;
+using Hamster.Spelling;
 using Input = KoeType.Desktop.CopilotKeyHook.Native;
 
 namespace KoeType.Desktop;
@@ -14,7 +15,7 @@ namespace KoeType.Desktop;
 // the original app, unmodified, and ends our ownership before Windows delivers it.
 internal sealed class SpellingKeys : NativeWindow, IDisposable
 {
-    internal readonly record struct Command(Keys Key, int Word = -1, int Candidate = -1);
+    internal readonly record struct Command(Keys Key, ReviewWord? Word = null, int Candidate = -1);
     private readonly TargetSnapshot target;
     public Task<FocusedElementInfo?> Original { get; }
     private readonly bool nativeField;
@@ -31,7 +32,7 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     private IntPtr keyboardHook, mouseHook, focusHook;
     private long nextCheck;
     private volatile bool stopped;
-    private bool disposed, finishing;
+    private bool disposed, finishing, resize;
 
     public bool Active => !stopped && keyboardHook != IntPtr.Zero;
     public bool Accepted { get; private set; }
@@ -220,13 +221,14 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         if (m.Msg != NativeMethods.WM_HOTKEY) base.WndProc(ref m);
     }
 
-    public void AfterDispatch(bool selectable)
+    public void AfterDispatch(bool selectable, bool canResize)
     {
         inserting = true;
         ReleaseFocusHook();
         if (stopped || Active || !CheckTarget()) return;
         Unregister();
         if (!selectable) return;
+        resize = canResize;
         var module = Input.GetModuleHandle(null);
         keyboardHook = Input.SetWindowsHookEx(Input.WH_KEYBOARD_LL, keyboard, module, 0);
         mouseHook = Input.SetWindowsHookEx(Input.WH_MOUSE_LL, mouse, module, 0);
@@ -234,7 +236,7 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     }
 
     public IAsyncEnumerable<Command> Commands => commands.Reader.ReadAllAsync();
-    public void Click(int word, int candidate)
+    public void Click(ReviewWord word, int candidate)
     {
         if (Active && !finishing) commands.Writer.TryWrite(new(Keys.None, word, candidate));
     }
@@ -255,13 +257,15 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
                     bool shortcut = NativeMethods.IsKeyDown(NativeMethods.VK_CONTROL) ||
                         NativeMethods.IsKeyDown(NativeMethods.VK_MENU) ||
                         NativeMethods.IsKeyDown(NativeMethods.VK_LWIN) || NativeMethods.IsKeyDown(NativeMethods.VK_RWIN);
-                    bool convert = key is Keys.Space or Keys.Left or Keys.Right or Keys.Up or Keys.Down;
-                    if (!shortcut && (!shift || key == Keys.Space) && (convert || key is Keys.Enter or Keys.Escape))
+                    bool convert = shift
+                        ? key == Keys.Space || resize && key is Keys.Left or Keys.Right
+                        : key is Keys.Space or Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Enter or Keys.Escape;
+                    if (!shortcut && convert)
                     {
                         if (!finishing)
                         {
                             finishing = key is Keys.Enter or Keys.Escape;
-                            commands.Writer.TryWrite(new(shift ? Keys.Up : key));
+                            commands.Writer.TryWrite(new(!shift ? key : key == Keys.Space ? Keys.Up : Keys.Shift | key));
                         }
                         return 1;
                     }

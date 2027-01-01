@@ -32,8 +32,16 @@ internal sealed partial class DictationRange
     public static DictationRange? Capture(TargetSnapshot target, FocusedElementInfo? original) =>
         Capture(target, original, null, out _, bothEndpoints: false);
 
+    // Only ask for offsets on the hotkey thread. A busy editor must not
+    // hold up the microphone for a normal cross-process message timeout.
+    internal static (int Start, int End)? OpeningSelection(TargetSnapshot target)
+    {
+        return Selection(target.FocusWindow, out int a, out int b, 16) ? (a, b) : null;
+    }
+
     internal static DictationRange? Capture(TargetSnapshot target, FocusedElementInfo? original,
-        AutomationElement? opening, out int end, bool bothEndpoints = true)
+        AutomationElement? opening, out int end, bool bothEndpoints = true,
+        (int Start, int End)? initial = null)
     {
         end = -1;
         try
@@ -46,7 +54,8 @@ internal sealed partial class DictationRange
             int offset;
             if (native)
             {
-                if (!probe.Selection(out offset, out end)) return null;
+                if (initial.HasValue) (offset, end) = initial.Value;
+                else if (!probe.Selection(out offset, out end)) return null;
             }
             else
             {
@@ -352,10 +361,12 @@ internal sealed partial class DictationRange
         return true;
     }
 
-    private bool Selection(out int a, out int b)
+    private bool Selection(out int a, out int b) => Selection(Field, out a, out b, Timeout);
+
+    private static bool Selection(IntPtr field, out int a, out int b, uint timeout)
     {
         a = b = -1;
-        if (GetSelection(Field, EM_GETSEL, ref a, ref b, Flags, Timeout, out var result) == IntPtr.Zero)
+        if (GetSelection(field, EM_GETSEL, ref a, ref b, Flags, timeout, out var result) == IntPtr.Zero)
             return false;
         int packed = unchecked((int)result.ToInt64());
         if (packed != -1)

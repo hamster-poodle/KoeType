@@ -47,6 +47,21 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
     [DllImport("user32.dll")]
     private static extern bool UnhookWinEvent(IntPtr hook);
 
+    [DllImport("oleacc.dll")]
+    private static extern int AccessibleObjectFromEvent(IntPtr window, uint obj, uint child,
+        [MarshalAs(UnmanagedType.Interface)] out Accessibility.IAccessible element,
+        [MarshalAs(UnmanagedType.Struct)] out object index);
+
+    private static bool IsDocument(IntPtr window, int child)
+    {
+        try
+        {
+            return AccessibleObjectFromEvent(window, unchecked((uint)-4), unchecked((uint)child), out var element, out var id) == 0 &&
+                element.get_accRole(id) is int role && role == (int)AccessibleRole.Document;
+        }
+        catch (Exception) { return false; }
+    }
+
     public SpellingKeys(TargetSnapshot target, Action<AutomationElement?, FocusedElementInfo?>? afterQuery)
     {
         this.target = target;
@@ -54,12 +69,12 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         mouse = OnMouse;
         nativeField = EditControlInsertion.IsStandardEdit(target.FocusWindow);
         // Web editors share an HWND. A slow first UIA request may return the *next* field.
-        const uint Destroy = 0x8001, Show = 0x8002, Hide = 0x8003, Focus = 0x8005;
+        const uint Destroy = 0x8001, Show = 0x8002, Hide = 0x8003, Focus = 0x8005, ValueChange = 0x800E;
         const int Client = -4;
         bool chromium = NativeMethods.GetWindowClassName(target.FocusWindow).StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal);
-        var ready = chromium ? new TaskCompletionSource<IntPtr>(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+        var ready = chromium ? new TaskCompletionSource<(IntPtr, uint)>(TaskCreationOptions.RunContinuationsAsynchronously) : null;
         IntPtr renderer = IntPtr.Zero;
-        bool shown = false;
+        int shown = 0;
         focusChanged = (hook, evt, window, obj, child, _, time) =>
         {
             if (hook != focusHook || stopped) return;
@@ -68,29 +83,47 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
                 Fail(InsertOutcome.Blocked(TargetGuard.UnverifiedField));
                 return;
             }
-            // Chromium replaces its placeholder tree (hide, show, focus) on first UIA access.
-            if (ready != null && !ready.Task.IsCompleted && obj == Client && child < 0)
+            // An edit between EM_GETSEL and the opening text check invalidates
+            // the saved offsets, even if the replacement has the same length.
+            if (evt == ValueChange && window == target.FocusWindow && obj == Client &&
+                Position is not { CheckingDispatch: true } &&
+                (!opening.Task.IsCompleted || unchecked((int)(time - capturedAt)) <= 0))
             {
-                if (evt == Hide && Original is not { IsCompleted: true } &&
+                Fail(InsertOutcome.Blocked(TargetGuard.UnverifiedField));
+                return;
+            }
+            // Chromium replaces its placeholder tree on first UIA access. The
+            // whole sequence can be delivered after the query has returned.
+            if (ready != null && !ready.Task.IsCompleted && obj == Client && child < 0 &&
+                (Original is not { IsCompletedSuccessfully: true } ||
+                 Original.Result is { } first && unchecked((int)(time - first.QueriedAt)) <= 0))
+            {
+                if (evt == Hide &&
                     NativeMethods.GetWindowClassName(window) == "Chrome_RenderWidgetHostHWND" &&
-                    NativeMethods.IsChild(target.Foreground, window))
+                    NativeMethods.IsChild(target.FocusWindow, window))
                 {
                     renderer = window;
-                    shown = false;
+                    shown = 0;
                 }
                 if (renderer != IntPtr.Zero && window == renderer)
                 {
-                    if (evt == Show) shown = true;
-                    if (evt == Focus && shown && ready.TrySetResult(target.FocusWindow)) return;
+                    if (evt == Show) shown = child;
+                    if (evt == Focus && shown != 0 && shown != child && IsDocument(window, shown) &&
+                        ready.TrySetResult((target.FocusWindow, time))) return;
                 }
             }
-            if (evt == Focus && !nativeField) Leave(time);
+            if (evt != Focus || nativeField) return;
+            // A refocus notification alone doesn't identify a new editor. A
+            // captured position must still pass the final UIA and text checks.
+            if (inserting && Position is { CheckingDispatch: false } &&
+                unchecked((int)(time - capturedAt)) > 0 && SameWindow()) return;
+            Leave(time);
         };
         if (!target.IsOwnProcess && target.FocusWindow != IntPtr.Zero)
         {
             uint thread = NativeMethods.GetWindowThreadProcessId(target.FocusWindow, out uint pid);
             if (thread != 0 && pid != 0)
-                focusHook = SetWinEventHook(Destroy, Focus, IntPtr.Zero, focusChanged, pid, thread, 0);
+                focusHook = SetWinEventHook(Destroy, nativeField ? ValueChange : Focus, IntPtr.Zero, focusChanged, pid, thread, 0);
         }
         if (focusHook == IntPtr.Zero && !nativeField)
         {
@@ -99,14 +132,17 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
         }
         else
         {
+            var initial = nativeField && focusHook != IntPtr.Zero && !target.InMenu
+                ? DictationRange.OpeningSelection(target) : null;
             Original = FocusedElementInfo.BeginQuery((element, info) =>
             {
                 RecordingPosition? position = null;
                 try
                 {
-                    if (!stopped && !target.IsOwnProcess && !target.InMenu && focusHook != IntPtr.Zero)
+                    if (!stopped && !target.IsOwnProcess && !target.InMenu && focusHook != IntPtr.Zero &&
+                        (!nativeField || initial.HasValue))
                     {
-                        position = RecordingPosition.Capture(target, info, element);
+                        position = RecordingPosition.Capture(target, info, element, initial);
                         originalElement = element;
                         capturedAt = unchecked((uint)Environment.TickCount);
                     }
@@ -136,13 +172,26 @@ internal sealed class SpellingKeys : NativeWindow, IDisposable
 
     public RecordingPosition? Position => opening.Task.IsCompletedSuccessfully ? opening.Task.Result : null;
 
-    public async Task<bool> ReturnAsync(FocusedElementInfo? original, CancellationToken token)
+    public async Task<bool> WaitForOpeningAsync(CancellationToken token)
     {
         try
         {
-            await opening.Task.WaitAsync(TimeSpan.FromMilliseconds(800), token);
+            await opening.Task.WaitAsync(FocusedElementInfo.OpeningTimeout, token);
+            return !stopped && !token.IsCancellationRequested;
+        }
+        catch (TimeoutException) { return false; }
+        catch (OperationCanceledException) { return false; }
+    }
+
+    public bool Away => away || !SameWindow();
+
+    public async Task<bool> ReturnAsync(bool moved, CancellationToken token)
+    {
+        try
+        {
+            var original = Original.Result;
             if (stopped || token.IsCancellationRequested) return false;
-            if (!SameWindow()) Leave();
+            if (!away && moved) Leave();
             if (stopped) return false;
             if (away)
             {

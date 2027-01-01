@@ -1,8 +1,16 @@
-# KoeType 1.0.1 Beta 21（Windows x64）
+# KoeType 1.0.1 Beta 22（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/KoeType-1.0.1-beta.21-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/KoeType-1.0.1-beta.21-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.22/KoeType-1.0.1-beta.22-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.22/KoeType-1.0.1-beta.22-Windows-x64.zip.sha256)
 
-**[HamType Preview 26とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 26とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.22/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.22/HamType-KoeType-Windows-x64.zip.sha256)
+
+## 録音を始めた入力欄を見失うことがある問題を修正
+
+- ブラウザーの初回入力や短い録音で、同じ欄が選ばれたままでも「入力欄の選択が変わった」と判定することがありました。
+- 入力先を確認している間に別の欄へ移った場合も、元の欄と文章を確認できれば、録音を始めた位置に戻って入力します。
+- Windowsの標準入力欄では、録音開始直後にカーソルを動かしても、最初の位置や選択範囲を使います。
+
+元の欄が閉じられた場合や文章が変わった場合は、自動入力を止めて「履歴」に結果を残します。
 
 ## 独立した1桁の数字をかなに再変換
 
@@ -76,4 +84,4 @@ Windows版の自動判別・日本語指定で使えます。単に「よんて�
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.21/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.21/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.22/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.22/THIRD_PARTY.md)

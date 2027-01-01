@@ -138,13 +138,25 @@ namespace KoeType.Desktop
                 }
             }
 
+            // Position capture publishes the original field first. Let both
+            // finish before reading that result, even on a short recording.
+            if (recording != null && !await recording.WaitForOpeningAsync(cancellation))
+                return recording.Failure ?? InsertOutcome.Blocked(TargetGuard.UnverifiedField);
             FocusedElementInfo? startFocus;
             try { startFocus = await startFocusTask.WaitAsync(TimeSpan.FromMilliseconds(800), cancellation); }
             catch (TimeoutException) { startFocus = null; }
             catch (OperationCanceledException) { return InsertOutcome.Failed("取り消したため、入力していません。"); }
-            if (recording != null && !await recording.ReturnAsync(startFocus, cancellation))
-                return recording.Failure ?? InsertOutcome.Blocked(TargetGuard.UnverifiedField);
-            FocusedElementInfo? nowFocus = await RecheckAsync(startFocus, cancellation);
+            // A switch can finish while UI Automation is still answering.
+            // Restore before committing to the final preflight, never after it.
+            bool moved = recording?.Away == true;
+            FocusedElementInfo? nowFocus = moved ? null : await RecheckAsync(startFocus, cancellation);
+            if (recording != null)
+            {
+                moved |= recording.Away || (nowFocus != null && startFocus?.DifferentElementFrom(nowFocus) == true);
+                if (!await recording.ReturnAsync(moved, cancellation))
+                    return recording.Failure ?? InsertOutcome.Blocked(TargetGuard.UnverifiedField);
+                if (moved) nowFocus = await RecheckAsync(startFocus, cancellation);
+            }
             if (cancellation.IsCancellationRequested)
             {
                 return InsertOutcome.Failed("取り消したため、入力していません。");
@@ -152,6 +164,9 @@ namespace KoeType.Desktop
 
             InsertOutcome? problem = TargetGuard.Check(start, startFocus, TargetSnapshot.Capture(), nowFocus);
             if (problem != null) return problem;
+            // A later EM_GETSEL could point at a different selection.
+            if (recording is { Position: null } && EditControlInsertion.IsStandardEdit(start.FocusWindow))
+                return InsertOutcome.Blocked(TargetGuard.UnverifiedField);
 
             // A second insertion would take this one's temporary clipboard entry for the user's own data.
             if (Interlocked.Exchange(ref busy, 1) == 1)
@@ -214,7 +229,7 @@ namespace KoeType.Desktop
             bool Select() => replacement == null || replacement.Range.Select(replacement.Expected, text.Length, () => Check() == null);
             string? CheckSelection()
             {
-                if (position != null && !position.IsCurrent())
+                if (position != null && !position.CheckForDispatch())
                     return (refusal = InsertOutcome.Blocked(TargetGuard.UnverifiedField)).Reason;
                 return replacement != null && !replacement.Range.IsSelected(replacement.Expected) ? changed : Check();
             }

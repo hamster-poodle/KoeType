@@ -26,12 +26,12 @@ internal sealed class RecordingPosition
     }
 
     public static RecordingPosition? Capture(TargetSnapshot target, FocusedElementInfo? original,
-        AutomationElement? element = null)
+        AutomationElement? element = null, (int Start, int End)? initial = null)
     {
-        var range = DictationRange.Capture(target, original, element, out int end);
+        var range = DictationRange.Capture(target, original, element, out int end, initial: initial);
         if (range == null) return null;
         var stamp = range.ReadPosition(end, out bool selected, out _);
-        return selected && stamp != null ? new RecordingPosition(range, end, stamp) : null;
+        return (selected || initial.HasValue) && stamp != null ? new RecordingPosition(range, end, stamp) : null;
     }
 
     private bool Check(out bool selected, out TextPatternRange? wanted)
@@ -40,7 +40,14 @@ internal sealed class RecordingPosition
         return stamp != null && fingerprint.AsSpan().SequenceEqual(stamp);
     }
 
-    public bool IsCurrent() => Check(out bool selected, out _) && selected;
+    private volatile bool checkingDispatch;
+    public bool CheckingDispatch => checkingDispatch;
+
+    public bool CheckForDispatch()
+    {
+        checkingDispatch = true;
+        return Check(out bool selected, out _) && selected;
+    }
 
     public bool Restore(Func<bool> stillCurrent)
     {

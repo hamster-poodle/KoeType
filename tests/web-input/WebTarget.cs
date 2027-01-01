@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using KoeType.Desktop;
@@ -10,6 +11,9 @@ using Microsoft.Web.WebView2.WinForms;
 // or read DOM state; it never supplies script or writes the transcription.
 internal static class WebTarget
 {
+    [DllImport("user32.dll")] static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] static extern void NotifyWinEvent(uint evt, IntPtr hwnd, int obj, int child);
+
     private const string Page = """
         <!doctype html><html lang="ja"><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
@@ -125,6 +129,11 @@ internal static class WebTarget
                             throw new Exception("Reference window did not receive focus");
                     }
                     if (notes.Text != "資料") throw new Exception("Input reached the reference window");
+                    if (command == "announce")
+                    {
+                        // A focus notification can arrive after the editor already has focus.
+                        NotifyWinEvent(0x8005, GetFocus(), -4, 0);
+                    }
                     string script = command switch
                     {
                         "plain" => "reset(0); state()",
@@ -144,14 +153,15 @@ internal static class WebTarget
                         "switch" => "focusAt(other, 1); state()",
                         "quick-switch" => "setTimeout(() => focusAt(other, 1), 150); state()",
                         "busy-switch" => "setTimeout(() => focusAt(other, 1), 300); state()",
+                        "busy-replaced" => "setTimeout(replaceField, 300); state()",
                         "busy-switch-back" => "setTimeout(() => focusAt(other, 1), 300); setTimeout(() => focusAt(field, 1), 600); state()",
-                        "read" or "busy" or "unavailable" or "reference" => "state()",
+                        "read" or "busy" or "unavailable" or "reference" or "announce" => "state()",
                         _ => throw new InvalidDataException(command)
                     };
                     Console.WriteLine(await view.ExecuteScriptAsync(script));
                     // The renderer can still change focus while the host cannot answer UI Automation.
                     if (command == "quick-switch") System.Threading.Thread.Sleep(450);
-                    if (command is "busy" or "busy-switch" or "busy-switch-back") System.Threading.Thread.Sleep(950);
+                    if (command is "busy" or "busy-switch" or "busy-switch-back" or "busy-replaced") System.Threading.Thread.Sleep(950);
                     if (command == "unavailable") System.Threading.Thread.Sleep(2200);
                 }
             }

@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.21-Windows-x64.zip -Algorithm SHA256` を実行し、[配布ページ](https://github.com/hamster-poodle/KoeType/releases/tag/v1.0.1-beta.21)の同名の `.sha256` と比較してください。セット版のファイル名は `HamType-KoeType-Windows-x64.zip` です。
+配布版は未署名です。PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.22-Windows-x64.zip -Algorithm SHA256` を実行し、[配布ページ](https://github.com/hamster-poodle/KoeType/releases/tag/v1.0.1-beta.22)の同名の `.sha256` と比較してください。セット版のファイル名は `HamType-KoeType-Windows-x64.zip` です。
 
 ### 更新通知
 

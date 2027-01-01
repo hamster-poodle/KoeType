@@ -78,6 +78,8 @@ namespace KoeType.Desktop
     /// <summary>The focused element as seen through UI Automation (when the app exposes it).</summary>
     internal sealed class FocusedElementInfo
     {
+        internal static readonly TimeSpan OpeningTimeout = TimeSpan.FromMilliseconds(1600);
+
         public int[]? RuntimeId { get; set; }
 
         public int ControlTypeId { get; set; }
@@ -91,6 +93,8 @@ namespace KoeType.Desktop
         public bool HasTextPattern { get; set; }
 
         public bool HasKeyboardFocus { get; private set; }
+
+        public uint QueriedAt { get; } = unchecked((uint)Environment.TickCount);
 
         public uint OpenCodePromptProcess { get; private set; }
 
@@ -106,21 +110,25 @@ namespace KoeType.Desktop
         /// so a slow follow-up (indicator placement) never delays or loses the guard information.
         /// </summary>
         public static Task<FocusedElementInfo?> BeginQuery(Action<AutomationElement?, FocusedElementInfo?>? afterQuery,
-            Task<IntPtr>? chromiumReady = null)
+            Task<(IntPtr Host, uint Time)>? chromiumReady = null)
         {
             if (afterQuery == null && chromiumReady == null) return Task.Run(() => Query(out _));
             var published = new TaskCompletionSource<FocusedElementInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = Task.Run(async () =>
             {
                 var info = Query(out var element);
-                if (chromiumReady != null && element != null && info is { IsPassword: false, IsEnabled: true,
-                    HasKeyboardFocus: true, ValueReadOnly: true } && info.ControlTypeId == ControlType.Document.Id)
+                uint queriedAt = unchecked((uint)Environment.TickCount);
+                // The placeholder may disappear during FocusedElement itself.
+                // A missing result alone never authorizes a second lookup.
+                if (chromiumReady != null && (info == null || info is { IsPassword: false, IsEnabled: true,
+                    HasKeyboardFocus: true, ValueReadOnly: true } && info.ControlTypeId == ControlType.Document.Id))
                 {
                     try
                     {
-                        // Only a discarded startup document can be replaced by the newly published editor.
-                        var host = await chromiumReady.WaitAsync(TimeSpan.FromMilliseconds(400)).ConfigureAwait(false);
-                        if (Unavailable(element) && TargetSnapshot.Capture().FocusWindow == host)
+                        var (host, time) = await chromiumReady.WaitAsync(OpeningTimeout).ConfigureAwait(false);
+                        // Without a starting element, a later document could be a navigation.
+                        if ((info != null || unchecked((int)(time - queriedAt)) <= 0) &&
+                            (element == null || Unavailable(element)) && TargetSnapshot.Capture().FocusWindow == host)
                         {
                             var edit = Query(out var next);
                             NativeMethods.GetWindowThreadProcessId(host, out uint pid);

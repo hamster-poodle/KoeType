@@ -1140,14 +1140,24 @@ internal static class DirectInputTests
         Key(second, Keys.Space);
         await Until(() => Read(output + ".other") == " ", "prepare the second field");
         await ReturnToFirst();
+        Select(first, 0, 1);
+        controller.HandleHotkey();
+        Key(first, Keys.D4);
+        await Until(() => Read(output) == "423", "edit the original text immediately after starting");
+        await Stop(first, ResultStatus.NotInserted);
+        Expect(Read(output) == "423" && offers.Count == 1 && offers[0] == history.Latest,
+            "an immediate same-length edit invalidates the opening offsets");
+        offers.Clear();
+
         string value = Read(output);
         int changes = Read(output + ".changes").Length;
-        await Begin(1, 1);
+        Select(first, 1, 1);
+        controller.HandleHotkey();
         Select(first, value.Length, value.Length);
         await Stop(first, ResultStatus.Inserted);
         value = value.Insert(1, spoken);
         Expect(Read(output) == value && Read(output + ".changes").Length == changes + 1 && Read(output + ".other") == " ",
-            "moving the caret in the same editor inserts once at the recording-start position");
+            "moving the caret immediately inserts once at the recording-start position");
 
         await Begin(3, 4);
         Select(first, 0, 0);

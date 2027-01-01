@@ -80,6 +80,7 @@ internal static class WebInputTests
                 await Check(page, "rich", "cold", Path.Combine(folder, "cold.json"));
                 Console.WriteLine("PASS first dictation before WebView2 accessibility initialization");
                 await CheckFieldProperties(page);
+                await CheckLateFocus(page);
                 CheckUnicodeInput();
                 foreach (string field in new[] { "rich", "plain" })
                 {
@@ -94,7 +95,8 @@ internal static class WebInputTests
                     Console.WriteLine($"PASS {field} / no typing into auto-advancing web fields while clipboard is locked");
                 }
                 foreach (string field in new[] { "rich", "plain" })
-                foreach (string test in new[] { "reference", "quick-switch", "busy-switch", "busy-switch-back", "busy-start", "busy-stop",
+                foreach (string test in new[] { "short-busy", "reference", "quick-switch", "busy-switch", "busy-switch-back", "busy-replaced",
+                    "busy-start", "busy-stop", "switch-during-check",
                     "unavailable", "switch-back", "refuse-first", "review", "digit", "continue",
                     "switch", "switch-before-input", "moved-before-input", "selected-before-input", "changed-before-input", "replaced",
                     "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
@@ -192,8 +194,8 @@ internal static class WebInputTests
 
         public async Task<State> Read(string command = "read")
         {
-            await child.StandardInput.WriteLineAsync(command);
-            var line = await child.StandardOutput.ReadLineAsync().WaitAsync(Timeout);
+            await child.StandardInput.WriteLineAsync(command).ConfigureAwait(false);
+            var line = await child.StandardOutput.ReadLineAsync().WaitAsync(Timeout).ConfigureAwait(false);
             return JsonSerializer.Deserialize<State>(line ?? throw new EndOfStreamException())
                 ?? throw new InvalidDataException("Missing DOM state");
         }
@@ -244,6 +246,38 @@ internal static class WebInputTests
     }
 
     private static SpellingStrip? Strip => Application.OpenForms.OfType<SpellingStrip>().SingleOrDefault(s => s.Visible);
+
+    static async Task CheckLateFocus(Page page)
+    {
+        foreach (var command in new[] { "announce", "switch" })
+        {
+            page.Guard(await page.Read("plain"), "plain");
+            var watch = Stopwatch.StartNew();
+            while (!await Task.Run(() => Ready("plain", "前後", "前", "")))
+            {
+                if (watch.Elapsed >= Timeout) throw new TimeoutException("Missing opening caret");
+                await Task.Delay(10);
+            }
+            var target = TargetSnapshot.Capture();
+            using var keys = new SpellingKeys(target, null);
+            if (!await keys.WaitForOpeningAsync(keys.Lost)) throw new Exception("Could not capture field");
+            await Task.Delay(50);
+            bool same = command == "announce";
+            var outcome = await TextInsertion.RunAsync(Heard, target, keys.Original, 0, keys.Lost,
+                captureRange: range =>
+                {
+                    if (range == null || keys.Position == null) throw new Exception("Missing recording position");
+                    page.Guard(page.Read(command).GetAwaiter().GetResult(), same ? "plain" : "rich");
+                }, recording: keys);
+            var state = await page.Read();
+            page.Guard(state, same ? "plain" : "rich");
+            if (state.Other != "前後" || state.Value != (same ? $"前{Heard}後" : "前後") ||
+                state.Pastes != (same ? 1 : 0) || state.Changes != state.Pastes ||
+                outcome.Status != (same ? ResultStatus.Inserted : ResultStatus.NotInserted))
+                throw new Exception($"Late {command}: {state}, {outcome.Status} {outcome.Reason}");
+            Console.WriteLine($"PASS late focus / {command}");
+        }
+    }
 
     private static async Task Check(Page page, string field, string test, string path)
     {
@@ -302,25 +336,25 @@ internal static class WebInputTests
             }
         }
         if (test != "cold") await WaitForCaret(field, start.Value, prefix, selectedText ? "旧" : "");
-        bool switching = test is "quick-switch" or "busy-switch" or "busy-switch-back";
-        bool restore = test is "switch-before-input" or "switch-back" or "reference" or "moved-before-input" or "selected-before-input";
-        string initial = switching ? test : test switch { "busy-start" => "busy", "refuse-first" => "refuse", "locked" => "auto", _ => "read" };
+        bool switching = test is "quick-switch" or "busy-switch" or "busy-switch-back" or "busy-replaced";
+        bool restore = test is "switch-before-input" or "switch-back" or "reference" or "moved-before-input" or "selected-before-input" or "switch-during-check";
+        string initial = switching ? test : test switch { "busy-start" or "short-busy" => "busy", "refuse-first" => "refuse", "locked" => "auto", _ => "read" };
         page.Guard(await page.Read(initial), field, sending: true);
         controller.HandleHotkey();
         if (controller.Phase != DictationPhase.Recording) throw new InvalidOperationException(controller.LastNotice);
-        if (test == "busy-stop")
+        if (test is "busy-stop" or "switch-during-check")
         {
             await Task.Delay(350);
-            page.Guard(await page.Read("busy"), field, sending: true);
+            page.Guard(await page.Read(test == "busy-stop" ? "busy" : "busy-switch"), field, sending: true);
         }
-        else if (!switching) page.Guard(await page.Read(), field);
+        else if (!switching && test != "short-busy") page.Guard(await page.Read(), field);
         if (switching || restore || test is "changed-before-input" or "replaced" or "unavailable" or "refuse-first" or "locked")
         {
             var offers = new List<DictationResult>();
             controller.InputBlocked += offers.Add;
             var other = field == "plain" ? "rich" : "plain";
             var expected = test is "switch-before-input" or "busy-switch" or "quick-switch" ? other : field;
-            await Task.Delay(850);
+            if (test != "switch-during-check") await Task.Delay(850);
             if (switching || test is "refuse-first" or "locked")
                 page.Guard(await page.Read(), expected);
             else if (test == "reference")
@@ -336,7 +370,7 @@ internal static class WebInputTests
                 page.Guard(await page.Read(test), field);
             else if (test is "moved-before-input" or "selected-before-input")
                 page.Guard(await page.Read(selectedText ? "moved" : "end"), field);
-            else
+            else if (test != "switch-during-check")
             {
                 page.Guard(await page.Read("switch"), other);
                 if (test == "switch-back")
@@ -345,17 +379,15 @@ internal static class WebInputTests
                     page.Guard(await page.Read("end"), field);
                 }
             }
-            if (restore && test != "reference")
+            if (restore && test is not ("reference" or "switch-during-check"))
                 await WaitForCaret(expected, start.Value, test is "switch-back" or "moved-before-input" ? "前後" : "前");
             var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             controller.StateChanged += (_, _) => { if (controller.Phase == DictationPhase.Idle) idle.TrySetResult(); };
             controller.HandleHotkey();
             await idle.Task.WaitAsync(Timeout);
             var state = await page.Read();
-            if (restore && state.Active != field)
-                throw new Exception($"Could not return to the original editor: {state.Active}; {history.Latest?.Status} {history.Latest?.Note}, pid={TargetSnapshot.Capture().ProcessId}");
             page.Guard(state, restore ? field : expected);
-            if ((switching || test is "switch-before-input" or "switch-back") && !state.VisitedOther)
+            if ((switching && test != "busy-replaced" || test is "switch-before-input" or "switch-back" or "switch-during-check") && !state.VisitedOther)
                 throw new Exception($"Focus never left the starting editor: {state}");
             if (restore)
             {

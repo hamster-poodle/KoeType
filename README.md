@@ -20,7 +20,14 @@
 <p align="center">
   <kbd>Copilot</kbd> で録音、もう一度押して入力。<br>
   Windowsでは、対応する入力欄で録音を始めると、カーソル位置や選択範囲を覚えておきます。<br>
-  そのまま続きを打てます。Windowsでは <kbd>←</kbd> <kbd>→</kbd> で語を選び、<kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> で範囲を広げて、<kbd>↑</kbd> <kbd>↓</kbd> や <kbd>Space</kbd> で候補を変更。
+  Enterなしでそのまま続きを打てます。
+</p>
+
+<p align="center">
+  Windowsでは <kbd>←</kbd> <kbd>→</kbd> で語を選び、<kbd>↑</kbd> <kbd>↓</kbd> や <kbd>Space</kbd> で候補を変更。<br>
+  <kbd>Shift</kbd> を押しながら左右で隣まで範囲を広げ、逆向きで縮めます。<br>
+  「角2」は「角」を選んで <kbd>Shift</kbd>+<kbd>→</kbd>、続けて <kbd>Space</kbd> で「角煮」に。<br>
+  「3から始まる」は、<kbd>→</kbd> を1回、続けて <kbd>Space</kbd> を1回で「さんから始まる」に。
 </p>
 
 <p align="center">

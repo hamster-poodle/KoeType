@@ -24,10 +24,9 @@
 </p>
 
 <p align="center">
-  Windowsでは <kbd>←</kbd> <kbd>→</kbd> で語を選び、<kbd>↑</kbd> <kbd>↓</kbd> や <kbd>Space</kbd> で候補を変更。<br>
-  <kbd>Shift</kbd> を押しながら左右で隣まで範囲を広げ、逆向きで縮めます。<br>
-  「角2」は「角」を選んで <kbd>Shift</kbd>+<kbd>→</kbd>、続けて <kbd>Space</kbd> で「角煮」に。<br>
-  「3から始まる」は、<kbd>→</kbd> を1回、続けて <kbd>Space</kbd> を1回で「さんから始まる」に。
+  Windowsの対応欄なら、声で入れた文の一部を言い直さずにその場で直せます。<br>
+  <kbd>←</kbd> <kbd>→</kbd> で語を選び、区切りが違えば <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> で範囲を広げたり縮めたり。<br>
+  範囲が決まったら、<kbd>↑</kbd> <kbd>↓</kbd> や <kbd>Space</kbd> でその箇所だけまとめて変換できます。
 </p>
 
 <p align="center">

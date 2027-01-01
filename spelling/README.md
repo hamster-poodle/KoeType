@@ -47,6 +47,13 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
   edge, and the opposite direction shrinks it. Expanding alone does not change
   the displayed spelling, and manually combined ranges are excluded from
   automatic personal dictionary learning.
+  Standalone single half-width or full-width digits at the start or middle of
+  Japanese text can also be selected individually with Left/Right without
+  splitting multi-digit numbers, decimals, dates, or URLs. Selecting one offers
+  hiragana and katakana readings (Space once selects hiragana; Up selects
+  katakana, then hiragana) while preserving the rest of the text even when
+  length changes. No automatic replacement or personal dictionary learning occurs
+  for standalone single-digit edits.
 - `assets.json` pins the two files to put in the model directory. Regenerate
   them with `prepare.py`, and recalibrate `NameContext.g.cs` with
   `calibrate_names.py` when changing the model. The weights are external to
@@ -57,8 +64,8 @@ library package separately, run `dotnet pack spelling -c Release` in KoeType.
   spelling takes precedence among matches that respect word boundaries.
   `TryLearn` merges a batch of confirmed manual choices by reading or spelling
   without changing fixed terms. Supply the original displayed word and final
-  spelling, not the whole sentence, previews, automatic decisions, or manually
-  combined ranges. `Replace`
+  spelling, not the whole sentence, previews, automatic decisions, manually
+  combined ranges, or standalone single-digit edits. `Replace`
   expects the snapshot originally opened by the grid. A stale edit cannot
   overwrite a newer dictionary.
 

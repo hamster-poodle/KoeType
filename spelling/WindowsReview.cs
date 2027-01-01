@@ -37,18 +37,25 @@ public sealed partial class WindowsCandidates
         return forms.Concat(windows.Where(value => value.Length > 0)).Distinct(StringComparer.Ordinal).ToArray();
     }
 
-    public async Task<string[]> ManualAsync(string kana, string display, IEnumerable<string>? personal = null) =>
-        Menu(kana, display, personal ?? [], await Lookup(kana).ConfigureAwait(false));
+    // Keep only the two scripts and the actual digit. Space wraps to hiragana.
+    public static string[] DigitMenu(char digit) => WindowsJapanese.DigitReading(digit) is { } reading
+        ? Menu(reading, digit.ToString(), [], []) : [];
+
+    public async Task<string[]> ManualAsync(string kana, string display, IEnumerable<string>? personal = null)
+    {
+        if (display is [var digit] && WindowsJapanese.DigitReading(digit) == kana) return DigitMenu(digit);
+        return Menu(kana, display, personal ?? [], await Lookup(kana).ConfigureAwait(false));
+    }
 
     public async Task<ReviewWord[]> ReviewAsync(SpellingPlan plan, SpellingIndex dictionary,
         bool japanese, CancellationToken cancellation)
     {
         List<Morph> words = !japanese ? [] : plan is AnalyzedPlan analyzed ? analyzed.Words :
             ((AnalyzedPlan)await TranscriptionAsync(plan.Text, dictionary, null, cancellation).ConfigureAwait(false)).Words;
-        return Review(plan, dictionary, words, cancellation);
+        return Review(plan, dictionary, words, japanese, cancellation);
     }
 
-    static ReviewWord[] Review(SpellingPlan plan, SpellingIndex dictionary, List<Morph> words, CancellationToken cancellation)
+    static ReviewWord[] Review(SpellingPlan plan, SpellingIndex dictionary, List<Morph> words, bool japanese, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var (text, slots, ranks) = plan;
@@ -79,10 +86,21 @@ public sealed partial class WindowsCandidates
         // Preserve every automatic span (including a fixed expansion or a
         // multiword alias). Add ordinary words only in the gaps between them.
         List<ReviewWord> result = [];
+        void AddDigit(int at)
+        {
+            if (WindowsJapanese.DigitReading(text[at]) is { } reading && WindowsJapanese.IsolatedDigit(text, at))
+            {
+                string source = text[at].ToString();
+                result.Add(new(at, source, [source], reading) { Before = null });
+            }
+        }
         int i = 0, cursor = 0;
         for (int n = 0; n <= slots.Count; n++)
         {
             int limit = n < slots.Count ? slots[n].Start : text.Length;
+            // Digit boundaries don't require the Windows language service.
+            if (japanese && words.Count == 0)
+                for (int at = cursor; at < limit; at++) AddDigit(at);
             while (i < words.Count && offsets[i] < limit)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -90,10 +108,9 @@ public sealed partial class WindowsCandidates
                 var head = words[i++];
                 if (start < cursor || offsets[i] > limit) continue;
                 string key = head.Reading, source = head.Value;
-                if (source is [var c] && WindowsJapanese.DigitReading(c) is { } digit)
+                if (source is [var c] && char.IsDigit(c))
                 {
-                    if (WindowsJapanese.IsolatedDigit(text, start))
-                        result.Add(new(start, source, [source], digit) { RangeOnly = true });
+                    AddDigit(start);
                     continue;
                 }
                 if (!Kana(key)) continue;

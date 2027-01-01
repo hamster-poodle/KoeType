@@ -95,7 +95,7 @@ internal static class WebInputTests
                 }
                 foreach (string field in new[] { "rich", "plain" })
                 foreach (string test in new[] { "reference", "quick-switch", "busy-switch", "busy-switch-back", "busy-start", "busy-stop",
-                    "unavailable", "switch-back", "refuse-first", "review", "continue",
+                    "unavailable", "switch-back", "refuse-first", "review", "digit", "continue",
                     "switch", "switch-before-input", "moved-before-input", "selected-before-input", "changed-before-input", "replaced",
                     "empty", "selected", "end", "changed", "moved", "refuse", "interrupt" })
                 {
@@ -253,7 +253,8 @@ internal static class WebInputTests
         using var indicator = new RecordingIndicator();
         var history = new ResultHistory();
         var settings = new DesktopSettings { MuteWhileRecording = false };
-        using var controller = new DictationController(new Recording(), null, keys, indicator, history,
+        string heard = test == "digit" ? "3から始まる。" : Heard;
+        using var controller = new DictationController(new Recording(heard), null, keys, indicator, history,
             () => settings, dictionary, Task.FromResult<SpellingModel?>(null));
 
         async Task Expect(string active, string value, string transcript, bool armed, string? selected = null)
@@ -286,7 +287,7 @@ internal static class WebInputTests
         else if (test is "empty" or "end") start = await page.Read(test);
         string prefix = selectedText ? "前😀" : test switch { "empty" => "", "end" => "前後", _ => "前" };
         string suffix = test is "empty" or "end" ? "" : "後";
-        string text = prefix + Heard + suffix, edited = prefix + Edited + suffix;
+        string text = prefix + heard + suffix, edited = prefix + Edited + suffix;
         page.Guard(start, field);
         // Wait for the accessibility tree to reflect the test fixture reset.
         // WebView2 publishes selection updates independently of script results.
@@ -390,9 +391,19 @@ internal static class WebInputTests
             return;
         }
         controller.HandleHotkey();
-        await Expect(field, text, Heard, true);
+        await Expect(field, text, heard, true);
         switch (test)
         {
+            case "digit":
+                const string kana = "さんから始まる。";
+                await page.Press(field, Keys.Right, controller);
+                await Expect(field, text, heard, true, "3");
+                await page.Press(field, Keys.Space, controller);
+                await Expect(field, prefix + kana + suffix, kana, true, "さん");
+                await page.Press(field, Keys.Enter, controller);
+                await Expect(field, prefix + kana + suffix, kana, false);
+                if (dictionary.Entries.Count != 0) throw new Exception("Learned a digit reading");
+                break;
             case "end":
             case "empty":
             case "selected":
@@ -473,11 +484,11 @@ internal static class WebInputTests
         return left.GetText(10) == prefix;
     }
 
-    private sealed class Recording : IDictationService
+    private sealed class Recording(string heard) : IDictationService
     {
         public IReadOnlySet<string> SpeechLanguages { get; } = new HashSet<string> { "ja" };
         public IReadOnlyList<string> Engines => ["cohere"];
-        public DictationCapture Start(string? language, bool mute) => new(new Microphone(), (_, _) => Heard);
+        public DictationCapture Start(string? language, bool mute) => new(new Microphone(), (_, _) => heard);
     }
 
     private sealed class Microphone : IWaveIn

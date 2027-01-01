@@ -19,7 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="$(KoeTypeSrc)\*.cs;$(KoeTypeSrc)\Desktop\*.cs;$(KoeTypeSrc)\Engine\*.cs" />
-    <Compile Include="Program.cs;AutomaticSpellingTests.cs" />
+    <Compile Include="Program.cs;AutomaticSpellingTests.cs;../DigitCases.cs" />
     <EmbeddedResource Include="$(KoeTypeSrc)\Desktop\Locales\*.json" LogicalName="KoeType.Locales.%(Filename).json" />
     <EmbeddedResource Include="$(KoeTypeSrc)\..\preview\press-key\locales.json" Condition="Exists('$(KoeTypeSrc)\..\preview\press-key\locales.json')" LogicalName="KoeType.Locales.shared.json" />
   </ItemGroup>

@@ -48,7 +48,9 @@ public sealed class SpellingIndex
                 }
             }
         }
-        longestFirst = owner.Keys.OrderByDescending(t => t.Length).ThenBy(t => t, StringComparer.Ordinal).ToArray();
+        // A learned pair such as に/2 must not turn individual digits into automatic edits.
+        longestFirst = owner.Keys.Where(t => t is not [var c] || !char.IsDigit(c))
+            .OrderByDescending(t => t.Length).ThenBy(t => t, StringComparer.Ordinal).ToArray();
         LiteralKeys = readings.Keys.Where(k => char.IsAsciiLetter(k[0])).OrderByDescending(k => k.Length).ToArray();
         LongestReading = readings.Keys.Select(k => k.Length).DefaultIfEmpty().Max();
         LongestKey = Math.Max(LongestReading, longestFirst.FirstOrDefault()?.Length ?? 0);

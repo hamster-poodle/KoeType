@@ -545,8 +545,12 @@ namespace KoeType.Desktop
             ReviewWord[] slots;
             try
             {
-                slots = speechLanguage is null or "ja" && plan.Slots.Count == 0 && SpokenNumbers.Choices(text) is { } forms
-                    ? [new ReviewWord(0, text, forms, "")]
+                bool numeric = speechLanguage is null or "ja" && plan.Slots.Count == 0;
+                var forms = numeric ? SpokenNumbers.Choices(text) : null;
+                // A digit dictated on its own also has number-formatting choices.
+                if (numeric && text is [_] or [_, '。'] && WindowsCandidates.DigitMenu(text[0]) is [var hira, var kata, _])
+                    forms = [text, hira + text[1..], kata + text[1..], .. forms?.Skip(1) ?? []];
+                slots = forms != null ? [new ReviewWord(0, text, forms, "")]
                     : await candidates.ReviewAsync(plan, dictionary, japanese, token).WaitAsync(token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

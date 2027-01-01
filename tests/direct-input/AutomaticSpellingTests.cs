@@ -24,6 +24,23 @@ internal static class AutomaticSpellingTests
         try
         {
             using var windows = new WindowsCandidates();
+            var digits = new SpellingIndex([["3", "さん"], ["３", "サン"]]);
+            expect(digits.FindMatches("3.14").Count == 0 && digits.FindMatches("さん").Count == 1,
+                "registered kana remain available without splitting numbers in auto-detect mode");
+            foreach (string literal in new[] { "33", "３３", "3.14", "3点5", "3月3日", "３月３日", "3時5分",
+                "3じ5ふん", "3/4", "3Ｄ", "A3", "https://example.org/3", "https://example.org/?id=3" })
+            {
+                var plan = await windows.TranscriptionAsync(literal, digits, null, default);
+                var words = await windows.ReviewAsync(plan, digits, true, default);
+                expect(!words.Any(w => w.Source.Any(char.IsDigit)), $"no editable digit in {literal}");
+            }
+            expect(WindowsJapanese.IsolatedDigit("3、12月3日", 0) && !WindowsJapanese.IsolatedDigit("3、4、5", 0),
+                "a pause before a date is distinct from a number list");
+            var sentence = await windows.TranscriptionAsync("3から始まる", digits, null, default);
+            var first = (await windows.ReviewAsync(sentence, digits, true, default)).First(w => w.Selectable);
+            expect(first is { Source: "3", Reading: "さん", Before: null, Candidates: ["3"] } &&
+                await windows.ManualAsync(first.Reading, first.Source, first.Candidates) is ["さん", "サン", "3"],
+                "a registered digit stays literal until explicitly changed, without learning");
             foreach (string raw in new[] { "実際", "実際には", "実際に試してみましょう。", "その際には、実際の例を見せてください。",
                 "国際交流", "才能", "天才です。", "天武天皇", "才", "際", "天賦の才です。", "天賦の才を持っている。",
                 "添付の際にはご注意ください。", "橋本さんが来た。", "学ぶ。", "実才には", "編集部", "社会人" })
@@ -90,6 +107,9 @@ internal static class AutomaticSpellingTests
             {
                 var limited = await windows.TranscriptionAsync("実際には国際交流。才能を学ぶ。", dictionary.Index, null, default);
                 expect(limited.Slots.Count == 0, "unavailable readings cannot expose suffixes, prefixes or inflections");
+                var digitOnly = await windows.TranscriptionAsync("3から始まり3.14で終わる。", digits, null, default);
+                expect(await windows.ReviewAsync(digitOnly, digits, true, default) is [{ Start: 0, Source: "3", Reading: "さん" }],
+                    "the first digit stays selectable when Windows analysis is unavailable");
                 dictionary.Replace([..Fragments, new(["実才", "実際"], "じっさい"),
                     new(["生物", "ナマモノ"], "せいぶつ", "なまもの")]);
                 limited = await windows.TranscriptionAsync("実才には、生物。", dictionary.Index, null, default);

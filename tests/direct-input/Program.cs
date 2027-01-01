@@ -409,7 +409,8 @@ internal static class DirectInputTests
         // Load the optional audio model before the test editor starts its focus and lifetime checks.
         string? pcm = Environment.GetEnvironmentVariable("KOETYPE_DEPTH_PCM");
         string? numeric = Environment.GetEnvironmentVariable("KOETYPE_PARENTHESES_PCM");
-        using var recognizer = pcm == null && numeric == null ? null : new MultilingualRecognizer(
+        string? digit = Environment.GetEnvironmentVariable("KOETYPE_DIGIT_PCM");
+        using var recognizer = pcm == null && numeric == null && digit == null ? null : new MultilingualRecognizer(
             Path.GetFullPath(Path.Combine(models, "..", "native")), Path.GetFullPath(models));
         if (!Available(Keys.Escape) || !Available(Keys.Space))
             throw new Exception("Another recording or shortcut is active; the test cannot own the review keys");
@@ -439,7 +440,7 @@ internal static class DirectInputTests
             // Exercise the real global shortcut without taking over the resident app's Copilot key.
             if (!keys.TrySetDictationHotkey(new(HotkeyModifiers.None, Keys.F24)))
                 throw new Exception("Could not register the test recording key");
-            await ReconvertAsync(controller, service, settings, history, start, output, text, models, folder, recognizer, pcm, numeric);
+            await ReconvertAsync(controller, service, settings, history, start, output, text, models, folder, recognizer, pcm, numeric, digit);
         });
     }
 
@@ -523,7 +524,7 @@ internal static class DirectInputTests
 
     private static async Task ReconvertAsync(DictationController controller, Recording service, DesktopSettings settings,
         ResultHistory history, TargetSnapshot start, string output, string committed, string models, string folder,
-        MultilingualRecognizer? recognizer, string? pcm, string? numeric)
+        MultilingualRecognizer? recognizer, string? pcm, string? numeric, string? digit)
     {
         SpellingStrip? VisibleStrip() => Application.OpenForms.OfType<SpellingStrip>().SingleOrDefault(s => s.Visible);
         string initial = "", current = "", passedKeys = "";
@@ -693,6 +694,52 @@ internal static class DirectInputTests
         await Finish(Keys.Enter);
         Expect(history.Latest?.Text == "2026/12/27" && controller.Dictionary.Entries.Count == 0,
             "number choices update history without teaching a word");
+        if (digit != null)
+        {
+            service.Samples = File.ReadAllBytes(digit);
+            service.Decode = (samples, token) => recognizer!.Transcribe(samples, new RecordingLanguage(), token);
+            await Record(null, "3っていうものから始まる。");
+            await Press(Keys.Right, "3");
+            await Press(Keys.Space, "さん", "さんっていうものから始まる。");
+            await Finish(Keys.Enter);
+        }
+        foreach (var (_, text, reading) in DigitCases.Sentences)
+        {
+            await Record(text, text);
+            await Press(Keys.Right, text[..1]);
+            await Press(Keys.Space, reading, reading + text[1..]);
+            await Finish(Keys.Enter);
+        }
+        await Record("３から始まる。", "３から始まる。");
+        await Press(Keys.Right, "３");
+        await Press(Keys.Up, "サン", "サンから始まる。");
+        await Press(Keys.Up, "さん", "さんから始まる。");
+        await Press(Keys.Right, "から");
+        await Press(Keys.Left, "さん");
+        await Finish(Keys.Escape);
+        await Record("第3回。", "第3回。");
+        await Press(Keys.Right, "第");
+        await Press(Keys.Right, "3");
+        await Press(Keys.Space, "さん", "第さん回。");
+        await Press(Keys.Space, "サン", "第サン回。");
+        await Press(Keys.Space, "3", "第3回。");
+        await Finish(Keys.Enter);
+        await Record("3。", "3。");
+        await Press(Keys.Space, "さん。", "さん。");
+        await Press(Keys.Space, "サン。", "サン。");
+        await Press(Keys.Space, "（3）", "（3）");
+        await Finish(Keys.Escape);
+        await Record("3、3月3日。", "3、3月3日。");
+        await Press(Keys.Right, "3");
+        await Press(Keys.Space, "さん", "さん、3月3日。");
+        await Finish(Keys.Enter);
+        await Record("3と5。", "3と5。");
+        await Press(Keys.Right, "3");
+        await Press(Keys.Space, "さん", "さんと5。");
+        await Press(Keys.Right, "5");
+        await Press(Keys.Space, "ご", "さんとご。");
+        await Finish(Keys.Enter);
+        Expect(controller.Dictionary.Entries.Count == 0, "choosing a digit reading never teaches a replacement");
         foreach (string heard in new[] { "角2", "角に", "核に", "角２" })
         {
             await Record(heard + "。", heard + "。");

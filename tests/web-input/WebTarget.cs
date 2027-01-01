@@ -66,15 +66,16 @@ internal static class WebTarget
         document.addEventListener('keydown', e => {
           keys++;
           if (e.key === 'Enter') enters++;
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') arrows++;
+          if (e.key.startsWith('Arrow')) arrows++;
         }, true);
         document.addEventListener('input', e => {
           if (e.target !== field) { stray = true; return; }
           changes++;
           if (window.moveOnInput) { window.moveOnInput = false; focusAt(other, 1); }
           const value = text(field);
-          if (value.includes('橋と橋。') && !value.includes('続')) appearances++;
-          if (value.split('橋と橋。').length > 2) duplicate = true;
+          const matches = value.match(/橋と橋。|3から始まる。/g);
+          if (matches && !value.includes('続')) appearances++;
+          if (matches?.length > 1) duplicate = true;
         }, true);
         function state() {
           return {Active: document.hasFocus() ? document.activeElement.id : '',

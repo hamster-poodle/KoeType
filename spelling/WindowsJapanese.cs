@@ -32,7 +32,7 @@ public sealed class WindowsJapanese : IDisposable
         !(reading == "たんに" && (before == "単位" || after == "単位")) &&
         !(reading is "てんぶ" or "てんむ" && (before == "天賦" || after == "天賦"));
 
-    // A single digit can stand for a sound when explicitly joining Japanese words.
+    // Manual selection only. A digit may be read by itself or as part of a joined word.
     public static string? DigitReading(char c) => (c >= '０' ? c - '０' : c - '0') switch
     {
         0 => "ぜろ", 1 => "いち", 2 => "に", 3 => "さん", 4 => "よん",
@@ -42,21 +42,33 @@ public sealed class WindowsJapanese : IDisposable
 
     public static bool IsolatedDigit(string text, int at)
     {
-        static bool PartOfNumber(char c) => char.IsDigit(c) || char.IsAsciiLetter(c);
+        static bool PartOfNumber(char c) => char.IsDigit(c) || char.IsAsciiLetter(c) ||
+            c is >= 'Ａ' and <= 'Ｚ' or >= 'ａ' and <= 'ｚ';
         static bool Separator(char c) => c is '.' or ',' or '/' or ':' or '-' or '．' or '，' or '／' or '：' or '－'
-            or '、' or 'ー' or '・';
+            or 'ー' or '・' or '点' or '万' or '千' or '百' or '億' or '兆' or '時' or '分';
+        if ((uint)at >= text.Length || DigitReading(text[at]) == null) return false;
+        if (at > 0 && PartOfNumber(text[at - 1]) || at + 1 < text.Length && PartOfNumber(text[at + 1]))
+            return false;
+        // A final path segment, query value or fragment can be a single digit.
+        int begin = at;
+        while (begin > 0 && text[begin - 1] is >= '!' and <= '~') begin--;
+        var prefix = text.AsSpan(begin, at - begin);
+        if (prefix.Contains('/') || prefix.Contains('.') && prefix.ContainsAny('?', '#')) return false;
         // Protect both sides of dates such as 2月3日 and the IME's 2がつ3にち.
-        foreach (string unit in new[] { "年", "月", "日", "ねん", "がつ", "にち" })
+        foreach (string unit in new[] { "年", "月", "日", "ねん", "がつ", "にち", "てん", "じ", "ふん", "ぷん" })
         {
             int next = at + unit.Length + 1, previous = at - unit.Length - 1;
             if (next < text.Length && char.IsDigit(text[next]) && text.AsSpan(at + 1, unit.Length).SequenceEqual(unit) ||
                 previous >= 0 && char.IsDigit(text[previous]) && text.AsSpan(previous + 1, unit.Length).SequenceEqual(unit))
                 return false;
         }
-        return !(at > 0 && PartOfNumber(text[at - 1]) ||
-            at + 1 < text.Length && PartOfNumber(text[at + 1]) ||
-            at > 1 && Separator(text[at - 1]) && char.IsDigit(text[at - 2]) ||
-            at + 2 < text.Length && Separator(text[at + 1]) && char.IsDigit(text[at + 2]));
+        if (at > 1 && char.IsDigit(text[at - 2]) && (Separator(text[at - 1]) || text[at - 1] == '、')) return false;
+        if (at + 2 >= text.Length || !char.IsDigit(text[at + 2])) return true;
+        if (text[at + 1] != '、') return !Separator(text[at + 1]);
+        // Keep number lists intact, but allow a new date after a pause (3、12月3日).
+        var unitAfterPause = text.AsSpan(at + 2).TrimStart("0123456789０１２３４５６７８９");
+        return unitAfterPause is ['年' or '月' or '日', ..] || unitAfterPause.StartsWith("がつ") ||
+            unitAfterPause.StartsWith("ねん") || unitAfterPause.StartsWith("にち");
     }
 
     [ComImport, Guid("019F7152-E6DB-11D0-83C3-00C04FDDB82E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

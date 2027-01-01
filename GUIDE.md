@@ -20,7 +20,7 @@ KoeTypeは、話した言葉を翻訳せず、その言語のまま入力しま�
 
 終了は通知領域のKoeTypeアイコンから行います。ウィンドウを閉じるだけでは常駐します。
 
-配布版は未署名です。PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.20-Windows-x64.zip -Algorithm SHA256` を実行し、[配布ページ](https://github.com/hamster-poodle/KoeType/releases/tag/v1.0.1-beta.20)の同名の `.sha256` と比較してください。セット版のファイル名は `HamType-KoeType-Windows-x64.zip` です。
+配布版は未署名です。PowerShellで `Get-FileHash .\KoeType-1.0.1-beta.21-Windows-x64.zip -Algorithm SHA256` を実行し、[配布ページ](https://github.com/hamster-poodle/KoeType/releases/tag/v1.0.1-beta.21)の同名の `.sha256` と比較してください。セット版のファイル名は `HamType-KoeType-Windows-x64.zip` です。
 
 ### 更新通知
 
@@ -89,6 +89,7 @@ Mac版は録音と認識結果を一時ディレクトリに書き、通常の�
 - `4.5` → `（4.5）` → `「4.5」` → `『4.5』` → `【4.5】`
 - `1234` → `1,234`
 - `2026年12月27日` → `2026/12/27`
+- 半角1桁の数字だけ（例：`3`・`3。`）→ ひらがな → カタカナ → 従来の括弧の順（かなにしたときは句点を残します）
 
 「かっこ よんてんご」は自動判別・日本語指定とも4種類の合成音声で確認済みです（実マイクは未検証）。別の数字などでは誤認識で括弧が付かないことがあるため、そのときは「まるかっこ」と言い直してみてください。
 
@@ -133,9 +134,11 @@ Windows版で「話す言語」が **自動判別** または **日本語** の�
 
 **分かれた語をまとめて再変換する：** 再変換できる欄で音声入力直後に、**← / →** で語を選び、**Shift + →** で次の助詞や単独数字も範囲の端に含められます（左側へ広げるなら **Shift + ←**、逆方向で縮小）。**Shift + →** は先頭からも開始できます。たとえば「角2」「角に」「核に」と入力されたときは、「角」や「核」を選んで **Shift + →** でまとめ、**Space** で「角煮」、**Enter** で確定できます。範囲を広げる操作だけでは表記は変わりません。
 
+**独立した1桁の数字をかなに直す：** 日本語の文頭や文中で独立した1桁の半角・全角数字も、**← / →** で単独選択できます。文頭なら **→** を1回、**Space** を1回、**Enter** で確定できます（例：「3から始まる」→「さんから始まる」）。選んだ状態で **↑** を1回押すとカタカナ、もう1回押すとひらがなになります。文字数が変わっても他の部分は変わりません。自動置換や、単独数字の修正の自動学習は行いません。複数桁・小数・日付・URLは個々の桁に分かれません。
+
 最初に **↑ / ↓** または **Shift + Space / Space** を押すと、変換できる語が複数なら先頭の語の一覧を開きます。1語だけなら、そのまま前／次の候補に変わります。**← / →** は語の移動専用で、1語のときも表記は変わりません。
 
-続きを打つか **Enter** で確定すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更、まとめて変換した部分は自動登録されません。
+続きを打つか **Enter** で確定すると、手で変えた語の読みと変更前後の表記がHamTypeと共通の「要注意語」に登録されます。途中で見た候補や元に戻した変更、まとめて変換した部分、単独の1桁数字の修正は自動登録されません。
 
 再変換は、入力した文とカーソル位置をWindowsから確認できる欄で使えます。確認できない欄では、入力した文をそのまま残します。候補がないときや再変換が終了したあと、EnterやSpaceは入力先のアプリで通常どおり動作します。
 
@@ -205,7 +208,7 @@ On Windows (Auto-detect and Japanese modes), saying just `よんてんご` leave
 - `いち コンマ にさんよん` → `1,234`
 - `にせんにじゅうろく スラッシュ じゅうに スラッシュ にじゅうなな` → `2026/12/27`
 
-For standalone numbers or dates in fields that support re-conversion, press **Space** right after dictation (before typing again) to cycle `4.5` → `（4.5）` → `「4.5」` → `『4.5』` → `【4.5】`, or convert `1234` → `1,234` and `2026年12月27日` → `2026/12/27`. Press **Esc** to restore or **Enter** to confirm.
+For standalone numbers or dates in fields that support re-conversion, press **Space** right after dictation (before typing again) to cycle `4.5` → `（4.5）` → `「4.5」` → `『4.5』` → `【4.5】`, or convert `1234` → `1,234` and `2026年12月27日` → `2026/12/27`. For a single half-width digit alone (such as `3` or `3。`), **Space** cycles hiragana → katakana → the existing brackets in order, keeping the trailing `。` when converted to kana. Press **Esc** to restore or **Enter** to confirm.
 
 `かっこ よんてんご` was verified with four synthesized voices in both Auto-detect and Japanese modes; live microphone input is untested. Misrecognition with other numbers may omit brackets, in which case rephrasing with `まるかっこ` can help.
 
@@ -213,7 +216,9 @@ On Windows, press **←** to start with the last word or **→** to start with t
 
 Right after dictation in fields that support re-conversion, use **Shift + →** (including from the beginning with nothing selected) to expand the range right and include a following particle or standalone digit at the edge, or **Shift + ←** to expand left; press the opposite direction to shrink it. Expanding alone does not change the spelling. For example, for `角2`, `角に`, or `核に`, select `角` or `核`, press **Shift + →** to include the next part, press **Space** for `角煮`, and press **Enter** to confirm.
 
-Keep typing or press **Enter** to accept changes and save them in the shared **Words to review**. Press **Esc** to restore the initial spelling. Manually combined ranges are not automatically added to **Words to review**. Corrections are available only while KoeType can verify the inserted text and caret position. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
+Standalone single half-width or full-width digits at the start or middle of a Japanese sentence can also be selected individually with **← / →**. At the start of a sentence, press **→** once, **Space** once, and **Enter** to confirm (for example, `3から始まる` → `さんから始まる`). Once selected, press **↑** once for katakana, or **↑** again for hiragana. The rest of the text stays unchanged even when the character count changes. KoeType does not replace these digits automatically or learn standalone single-digit edits in **Words to review**. Multi-digit numbers, decimals, dates, and URLs are not split into individual digits.
+
+Keep typing or press **Enter** to accept changes and save them in the shared **Words to review**. Press **Esc** to restore the initial spelling. Manually combined ranges and standalone single-digit edits are not automatically added to **Words to review**. Corrections are available only while KoeType can verify the inserted text and caret position. On Mac, use **← / →** and **Enter** to resolve each close call in turn.
 
 The Windows beta is unsigned. On an M1 Mac we tested audio files, settings and spelling selection, but not live microphone input through to insertion in another app.
 

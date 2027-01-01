@@ -1,8 +1,19 @@
-# KoeType 1.0.1 Beta 20（Windows x64）
+# KoeType 1.0.1 Beta 21（Windows x64）
 
-**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/KoeType-1.0.1-beta.20-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/KoeType-1.0.1-beta.20-Windows-x64.zip.sha256)
+**[音声入力をダウンロード](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/KoeType-1.0.1-beta.21-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/KoeType-1.0.1-beta.21-Windows-x64.zip.sha256)
 
-**[HamType Preview 25とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.20/HamType-KoeType-Windows-x64.zip.sha256)
+**[HamType Preview 26とのセット版](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/HamType-KoeType-Windows-x64.zip)** · [SHA-256](https://github.com/hamster-poodle/KoeType/releases/download/v1.0.1-beta.21/HamType-KoeType-Windows-x64.zip.sha256)
+
+## 独立した1桁の数字をかなに再変換
+
+日本語の文頭や文中で独立した1桁の半角・全角数字を、**← / →** で単独選択して再変換できます。
+
+- 選んだ状態で **Space** 1回でひらがな、**↑** 1回でカタカナ、もう1回でひらがなになります。文頭なら **→** を1回、**Space** を1回、**Enter** で確定できます（例：「3から始まる」→「さんから始まる」）
+- 音声が半角の「3」や「3。」だけのときは、**Space** でひらがな → カタカナ → 従来の括弧の順に選べます（かなにしたときは句点を残します）
+- 文字数が変わっても他の部分は変わりません
+- 自動置換はしません。単独数字の修正は個人辞書（要注意語）に自動登録されません
+- 複数桁・小数・日付・URLは個々の桁に分かれません
+- **Shift + ← / →** で「角2」などをまとめて変換する操作もそのまま使えます
 
 ## Shift+←/→で変換範囲を広げてまとめて再変換
 
@@ -39,6 +50,7 @@ Windows版の自動判別・日本語指定で使えます。単に「よんて�
 - `4.5` → `（4.5）` → `「4.5」` → `『4.5』` → `【4.5】`
 - `1234` → `1,234`
 - `2026年12月27日` → `2026/12/27`
+- 半角1桁の数字だけ（例：`3`・`3。`）→ ひらがな → カタカナ → 従来の括弧の順（かなにしたときは句点を残します）
 
 「かっこ よんてんご」は自動判別・日本語指定とも4種類の合成音声で確認済みです（実マイクは未検証）。別の数字などでは誤認識で括弧が付かないことがあるため、そのときは「まるかっこ」と言い直してみてください。
 
@@ -64,4 +76,4 @@ Windows版の自動判別・日本語指定で使えます。単に「よんて�
 
 セット版のHamTypeをIMEとして使う場合は、新しいフォルダの `Install.cmd` も実行してください。
 
-[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.20/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.20/THIRD_PARTY.md)
+[使い方](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.21/GUIDE.md) · [モデルとライセンス](https://github.com/hamster-poodle/KoeType/blob/v1.0.1-beta.21/THIRD_PARTY.md)
